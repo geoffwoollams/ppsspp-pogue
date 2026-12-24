@@ -1,0 +1,372 @@
+#!/bin/bash
+# Tests dist/ppsspp-pogue with a small program of its own (tests/program): no games, no window, no sound. About a minute.
+# usage: tests/run.sh [PART]...    (files plays menu errors stuck share window together)
+# SLOWER=N gives everything N times as long. What it made stays in build/tests/ to look at.
+cd "$(dirname "$0")/.." || exit 1
+parts=${*:-files plays menu errors stuck share window together}
+work=$PWD/build/tests program=${PPSSPP_POGUE:-$PWD/dist/ppsspp-pogue} slower=${SLOWER:-1} failed=0 passed=0
+rm -rf "$work"; mkdir -p "$work/games"
+# no way to the real desktop, its D-Bus or its speakers, whatever a driver tries
+export XDG_RUNTIME_DIR=$work/run; mkdir -m 700 "$XDG_RUNTIME_DIR"
+export WAYLAND_DISPLAY=/nonexistent DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent PIPEWIRE_REMOTE=none PULSE_SERVER=unix:/nonexistent ALSA_CONFIG_PATH=/nonexistent
+unset DISPLAY XAUTHORITY
+# nor to a real controller: only the scripts' own
+export SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0xffff/0xffff
+# nor to a graphics card: Mesa's software OpenGL
+export LIBGL_ALWAYS_SOFTWARE=1 EGL_LOG_LEVEL=fatal LP_NUM_THREADS=${LP_NUM_THREADS:-2}
+for each in /usr/share/glvnd/egl_vendor.d/*mesa.json; do [ -e "$each" ] && export __EGL_VENDOR_LIBRARY_FILENAMES=$each; done
+tests/program/build.sh build/program.elf || exit 1
+python3 -I tests/images.py "$work/games" build/program.elf || exit 1
+command -v chdman > /dev/null && chdman createdvd -i "$work/games/Test Program (Europe).iso" -o "$work/games/packed.chd" > /dev/null 2>&1
+before=$(cd "$work/games" && find . | sort | xargs -d '\n' stat -c '%n %s %Y' | sha256sum)
+has() { [[ " $parts " == *" $1 "* ]]; }
+ok() { passed=$((passed + 1)); }
+bad() { failed=$((failed + 1)); echo "FAILED: $1"; }
+# a value in JSON: json FILE EXPRESSION
+json() { python3 -I -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+print(eval(sys.argv[2]))' "$1" "$2" 2>&1 | tail -1; }
+info() { # PATH EXPRESSION EXPECTED
+    timeout $((30 * slower)) "$program" info "$work/games/$1" --icons "$work/icons" > "$work/info.json" 2> /dev/null
+    local got; got=$(json "$work/info.json" "$2")
+    [ "$got" = "$3" ] && ok || bad "info $1: $2 is $got, not $3"
+}
+mkdir "$work/icons"
+if has files; then
+info "Test Program (Europe).iso" 'd[0]["name"], d[0]["id"], d[0]["version"], len(d)' "('Test Program', 'TEST00001', '1.02', 1)"
+info "Test Program (Europe).iso" '[open(d[0][x], "rb").read(4) for x in ("icon", "background")]' "[b'\\x89PNG', b'\\x89PNG']"
+info packed.cso 'd[0]["id"]' TEST00001
+[ -f "$work/games/packed.chd" ] && info packed.chd 'd[0]["id"]' TEST00001
+info homebrew 'd[0]["name"], d[0]["id"]' "('Homebrew', 'TEST00002')"
+info homebrew/EBOOT.PBP 'd[0]["id"]' TEST00002
+info alone.pbp 'd[0]["id"]' TEST00002
+info . 'len(d) >= 4' True
+for each in psx.pbp:psx-game cut.iso:damaged half.iso:damaged cut.cso:damaged empty.iso:damaged noise.iso:damaged noise.cso:damaged noise.pbp:damaged noise.chd:damaged \
+    other.iso:not-psp no-program.iso:damaged text.txt:unsupported-image nothing:missing nothing-here.iso:missing; do
+    info "odd/${each%:*}" 'd["error"]["code"]' "${each#*:}"
+done
+"$program" settings > "$work/options.json" 2> /dev/null; [ "$(json "$work/options.json" 'len(d) > 5')" = True ] && ok || bad "settings"
+"$program" controllers > "$work/controllers.json" 2> /dev/null; [ "$(json "$work/controllers.json" 'type(d).__name__')" = list ] && ok || bad "controllers"
+[ "$("$program" version 2> /dev/null | wc -l)" -ge 1 ] && ok || bad "version"
+fi
+
+# play NAME PATH EXPECTED-STATUS [OPTION...] < SCRIPT, whose @ is the test's own folder
+play() {
+    local name=$1 path=$2 status=$3; shift 3
+    local dir=$work/$name; mkdir -p "$dir"; sed "s#@#$dir/#g" > "$dir/script"
+    env SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy HOME="$dir" PPSSPP_POGUE_DATA="${DATA:-$dir/data}" \
+        PPSSPP_POGUE_SCRIPT="$dir/script" timeout -k 5 $((60 * slower)) "$program" launch "$path" --windowed "$@" > "$dir/out" 2> "$dir/err"
+    local got=$?
+    [ $got = "$status" ] && ok || bad "$name: exit status $got, not $status: $(head -3 "$dir/err")"
+}
+code() { local got; got=$(json "$work/$1/out" 'd["error"]["code"]'); [ "$got" = "$2" ] && ok || bad "$1: code $got, not $2"; }
+# the colour in the middle of a PNG, as red green blue
+colour() { python3 -I tests/colour.py "$1" 2> /dev/null; }
+log() { grep -q "$2" "$work/$1/data/log.txt" && ok || bad "$1: no \"$2\" in log.txt"; }
+without() { grep -q "$2" "$work/$1/data/log.txt" && bad "$1: \"$2\" in log.txt" || ok; }
+said() { grep -qx "$2" "$work/$1/data/memstick/result.txt" 2> /dev/null && ok || bad "$1: the program didn't say \"$2\": $(tr '\n' ',' < "$work/$1/data/memstick/result.txt" 2> /dev/null)"; }
+game="$work/games/Test Program (Europe).iso"
+saves="data/memstick/PSP/SAVEDATA/TEST000010000"
+
+has plays && { passed=0 failed=0
+play starts "$game" 0 --title "A Game" <<'S'
+100 shot @1.png
+110 save 3
+300 shot @2.png
+310 load 3
+311 shot @3.png
+320 press l1
+400 shot @4.png
+410 press square
+520 press r1
+S
+# the program's screen is red with some green, and more green later; a state goes back; blue once letters have been drawn
+read -r red green blue <<< "$(colour "$work/starts/1.png")"; read -r _ later _ <<< "$(colour "$work/starts/2.png")"
+read -r _ back _ <<< "$(colour "$work/starts/3.png")"; read -r _ _ letters <<< "$(colour "$work/starts/4.png")"
+[ "$red" -gt 240 ] && [ "$blue" -lt 60 ] && [ "$later" -gt "$green" ] && ok || bad "the picture: $red $green $blue, then $later"
+[ $((back - green)) -ge -12 ] && [ $((back - green)) -le 12 ] && ok || bad "a loaded state's picture: $back, not about $green"
+[ "$letters" -gt 240 ] && ok || bad "the fonts"; said starts "letters 1"; said starts "saved 0"
+[ -s "$work/starts/data/states/TEST00001/slot3.state" ] && ok || bad "no state's file"
+[ -s "$work/starts/$saves/DATA.BIN" ] && [ -s "$work/starts/$saves/PARAM.SFO" ] && ok || bad "no save"
+# what `saves` says is there
+PPSSPP_POGUE_DATA=$work/starts/data "$program" saves "$game" > "$work/saves.json" 2> /dev/null
+[ "$(json "$work/saves.json" 'd["saves"], d["shared"]')" = "(['memstick/PSP/SAVEDATA/TEST000010000'], False)" ] && ok || bad "saves: $(tr -d '\n' < "$work/saves.json")"
+# carrying on in a new start
+DATA=$work/starts/data play goes-on "$game" 0 <<< "30 press triangle
+120 shot @1.png
+130 quit"
+read -r _ green blue <<< "$(colour "$work/goes-on/1.png")"; [ "$green" -gt 45 ] && [ "$blue" -gt 240 ] && ok || bad "the save isn't carried on with: $green $blue"
+echo "$passed $failed" > "$work/plays.count"; } > "$work/plays.log" 2>&1 &
+
+has menu && { passed=0 failed=0
+# Presses are short, as the menu repeats one that is held
+play menu "$game" 0 --title "A Game" <<'S'
+50 menu
+70 press down 2
+80 press down 2
+90 press down 2
+100 press down 2
+110 press down 2
+120 press cross 2
+150 window @menu.png
+160 press circle 2
+190 quit
+S
+[ "$(find "$work/menu" -name 'A Game *.png' | wc -l)" = 1 ] && ok || bad "the menu's screenshot"
+for f in homebrew alone.pbp packed.cso packed.chd; do
+    [ -e "$work/games/$f" ] || continue
+    play "kind-$f" "$work/games/$f" 0 <<< "60 shot @1.png
+61 quit"
+    read -r red _ blue <<< "$(colour "$work/kind-$f/1.png")"; [ "$red" -gt 240 ] && [ "$blue" -lt 60 ] && ok || bad "$f's picture"
+done
+# what homebrew writes beside itself stays in the data folder, and a new start doesn't take it away
+[ -s "$work/kind-homebrew/data/memstick/PSP/GAME/homebrew/EBOOT.PBP" ] && [ -s "$work/kind-alone.pbp/data/memstick/PSP/GAME/alone/EBOOT.PBP" ] && ok || bad "homebrew isn't on the memory card"
+echo x > "$work/kind-homebrew/data/memstick/PSP/GAME/homebrew/scores"
+DATA=$work/kind-homebrew/data play again "$work/games/homebrew" 0 <<< "10 quit"
+PPSSPP_POGUE_DATA=$work/kind-homebrew/data "$program" saves "$work/games/homebrew" > "$work/written.json" 2> /dev/null
+[ "$(json "$work/written.json" 'd["saves"]')" = "['memstick/PSP/GAME/homebrew/scores']" ] && ok || bad "homebrew's saves: $(tr -d '\n' < "$work/written.json")"
+play term "$game" 0 --set show_fps=on --set resolution=2 --set texture_filter=sharp --set picture=sharp --set stretch=on <<< "60 term"
+log term "told to end"; log term "2 times the resolution"
+# the program jumps to where nothing is
+play lost "$game" 1 <<< "30 press select
+200 quit"; code lost core-failed
+echo "$passed $failed" > "$work/menu.count"; } > "$work/menu.log" 2>&1 &
+
+has errors && { passed=0 failed=0
+play crash "$game" 139 <<< "10 crash"; code crash crashed
+play psx "$work/games/odd/psx.pbp" 1 <<< "1 quit"; code psx psx-game
+play several "$work/games" 1 <<< "1 quit"; code several several-games
+play broken-game "$work/games/odd/cut.iso" 1 <<< "1 quit"; code broken-game damaged
+play setting "$game" 1 --set resolution=99 <<< "1 quit"; code setting bad-setting
+play setting2 "$game" 1 --set nothing=1 <<< "1 quit"; code setting2 bad-setting
+play player "$game" 1 --player keyboard=9 <<< "1 quit"; code player bad-player
+DATA=/proc/nothing play folder "$game" 1 <<< "1 quit"; code folder data-folder
+play option "$game" 2 --nonsense x <<< "1 quit"
+mkdir -p "$work/window"
+env SDL_VIDEO_DRIVER=nonsense PPSSPP_POGUE_DATA="$work/window/data" timeout $((20 * slower)) "$program" launch "$game" > "$work/window/out" 2> /dev/null; code window no-window
+# the same game twice, with the same saves
+DATA=$work/twice play twice-1 "$game" 0 <<< "400 quit" &
+for ((i = 0; i < 300 * slower; i++)); do grep -qs "^started" "$work/twice/log.txt" && break; sleep 0.1; done
+DATA=$work/twice play twice-2 "$game" 1 <<< "1 quit"; code twice-2 already-running; wait $!
+# files of the player's that are broken
+mkdir -p "$work/broken/data/states/TEST00001" "$work/broken/$saves"
+echo x > "$work/broken/data/states/TEST00001/slot1.state"; echo x > "$work/broken/$saves/PARAM.SFO"; echo x > "$work/broken/$saves/DATA.BIN"
+head -c 200000 /dev/urandom > "$work/broken/data/states/TEST00001/slot2.state"
+play broken "$game" 0 <<< "10 load 1
+20 load 2
+30 load 3
+40 press triangle
+200 shot @1.png
+201 quit"
+read -r red _ blue <<< "$(colour "$work/broken/1.png")"; [ "$red" -gt 240 ] && [ "$blue" -lt 60 ] && ok || bad "the game goes on after a broken state and save"
+# a good state with its middle changed, and one that is cut short
+play changed "$game" 0 <<< "30 save 1
+40 quit"
+state=$work/changed/data/states/TEST00001/slot1.state size=$(stat -c %s "$work/changed/data/states/TEST00001/slot1.state")
+head -c $((size / 2)) "$state" > "${state/slot1/slot2}"
+python3 -I -c 'import random, sys
+data = bytearray(open(sys.argv[1], "rb").read()); random.seed(1)
+for _ in range(400): data[random.randrange(len(data) // 20, len(data))] = random.randrange(256)
+open(sys.argv[2], "wb").write(data)' "$state" "${state/slot1/slot3}"
+play changed "$game" 0 <<< "20 load 2
+40 load 3
+70 shot @1.png
+80 quit"
+read -r red _ _ <<< "$(colour "$work/changed/1.png")"; [ "$red" -gt 240 ] && ok || bad "the game goes on after a changed state"
+echo "$passed $failed" > "$work/errors.count"; } > "$work/errors.log" 2>&1 &
+
+# The main thread gets stuck, and the game is told to end: it has to be gone in MOST milliseconds, counted from the signal, or
+# from the "hang" in the log where the script does what the player does.
+# stuck NAME MOST term|script < SCRIPT
+stuck() {
+    local name=$1 most=$2 how=$3 dir=$work/$1; mkdir -p "$dir"; cat > "$dir/script"
+    env SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy HOME="$dir" PPSSPP_POGUE_DATA="$dir/data" PPSSPP_POGUE_SCRIPT="$dir/script" \
+        "$program" launch "$game" --windowed > "$dir/out" 2> "$dir/err" &
+    local pid=$! start took got
+    for ((i = 0; i < 600 * slower; i++)); do grep -qs "^hang" "$dir/data/log.txt" && break; sleep 0.05; done
+    if [ "$how" = term ]; then sleep 0.5; start=${EPOCHREALTIME/./}; kill -TERM $pid; else start=${EPOCHREALTIME/./}; fi
+    while kill -0 $pid 2> /dev/null; do [ $(((${EPOCHREALTIME/./} - start) / 1000)) -lt $((30000 * slower)) ] || kill -9 $pid; sleep 0.02; done
+    wait $pid; got=$?; took=$(((${EPOCHREALTIME/./} - start) / 1000))
+    echo "$name: gone after $took ms" >> "$work/times"
+    [ $got = 0 ] && [ $took -lt $((most * slower)) ] && ok || bad "$name: exit status $got after $took ms"
+}
+has stuck && { passed=0 failed=0
+stuck healthy 1500 term <<< "50 hang picture 1" &
+stuck frame 3000 term <<< "50 hang frame" &
+stuck picture 3000 term <<< "50 hang picture" &
+wait; sleep 0.1
+stuck sound 3000 term <<< "50 hang sound" &
+stuck ending 3000 script <<< "50 hang end
+51 quit" &
+stuck button 4500 script <<< "50 later 1 button
+50 hang frame" &
+wait
+log frame "ended by force"
+[ "$(wc -l < "$work/times")" = 6 ] && ok || bad "those that were stuck: $(wc -l < "$work/times") of 6 ended"
+echo "$passed $failed" > "$work/stuck.count"; } > "$work/stuck.log" 2>&1 &
+wait # those before are timed
+
+# Several copies share the controllers: three of one model and the keyboard, all used at the same time
+model=ff00c23affff0000ffff000000007601
+has share && { passed=0 failed=0
+share() { # NAME WHAT-IS-HELD [OPTION...]
+    local name=$1 want=$2 got; shift 2
+    play "$name" "$game" 0 --set ad_hoc=off "$@" <<'S'
+pads 3 alike
+20 hold 1:cross
+20 hold 2:circle
+20 hold 3:square
+26 held
+27 release 1:cross
+27 release 2:circle
+27 release 3:square
+30 unplug 1
+40 plug 1
+50 hold 1:cross
+56 held
+57 release 1:cross
+60 quit
+S
+    got=$(sed -n 's/^held: \([0-9a-f]*\) .*/\1/p' "$work/$name/data/log.txt" | tr '\n' ' ')
+    [ "$got" = "$want " ] && ok || bad "$name: $got, not $want"
+}
+share all "e000 4000"
+share first "4000 4000" --only-players --player $model=1
+share next "2000 0" --only-players --player "$model#2=1"
+share nobody "0 0" --only-players
+echo "$passed $failed" > "$work/share.count"; } > "$work/share.log" 2>&1 &
+
+# In a window of another program, on an X11 display that nobody sees
+has window && { passed=0 failed=0
+if ! command -v xvfb-run > /dev/null; then echo "no xvfb-run here: a part of a screen isn't tested"
+else
+    mkdir "$work/part"
+    env SDL_VIDEO_DRIVER=x11 xvfb-run -a -s "-screen 0 1920x1080x24" python3 -I tests/part.py "$program" "$game" "$work/part" "$slower" > "$work/part/said" 2>&1
+    grep -v '^[0-9]* [0-9]*$' "$work/part/said"
+    read -r passed failed <<< "$(tail -n 1 "$work/part/said")"
+    [[ $passed$failed =~ ^[0-9]+$ ]] || passed=0 failed=1
+fi
+echo "$passed $failed" > "$work/window.count"; } > "$work/window.log" 2>&1 &
+wait
+
+# Consoles beside each other: the program sends all others packets of two sizes and a stream of 200000 bytes, and gets theirs. Two
+# computers are two network namespaces.
+# one NAME GAME [OPTION...] < SCRIPT. It stays in the group of processes it is started from, by which two started together know each other
+one() {
+    local dir=$work/$1 path=$work/games/$2; shift 2; mkdir -p "$dir"; sed "s#@#$dir/#g" > "$dir/script"
+    env SDL_VIDEO_DRIVER=${DRIVER:-offscreen} SDL_AUDIO_DRIVER=dummy HOME="$dir" PPSSPP_POGUE_DATA="$dir/data" PPSSPP_POGUE_SCRIPT="$dir/script" \
+        timeout --foreground -k 5 $((60 * slower)) "$program" launch "$path" --windowed "$@" > "$dir/out" 2> "$dir/err"
+    echo $? > "$dir/status"
+}
+air() { # COMMANDS here, then with `there` on the other computer
+    unshare --map-current-user --keep-caps -mn bash -c '
+    ip link set lo up
+    unshare -n sleep '$((100 * slower))' & other=$!
+    while [ "$(readlink /proc/$other/ns/net)" = "$(readlink /proc/self/ns/net)" ]; do sleep 0.02; done
+    ip link add here type veth peer name there netns $other; ip addr add 10.9.0.1/${BITS:-24} brd + dev here; ip link set here up
+    nsenter -t $other -n bash -c "ip link set lo up; ip addr add 10.9.0.2/${BITS:-24} brd + dev there; ip link set there up"
+    [ -z "$BITS" ] || { ip route add 10.9.0.2 dev here; nsenter -t $other -n ip route add 10.9.0.1 dev there; }
+    there() { nsenter -t $other -n bash -c "$*"; }
+    '"$1"'; kill $other' 2> /dev/null
+}
+export -f one; export model work program slower LAN_TEST_TAILSCALE=/nonexistent
+disc="Test Program (Europe).iso"; export disc
+export meets='30 press circle
+600 shot @1.png'
+one_by_one() { [ "$slower" = 1 ] || wait; }
+has together && ( passed=0 failed=0
+if ! unshare --map-current-user --keep-caps -mn true 2> /dev/null; then echo "no network namespaces here: playing together isn't tested"
+else
+# one leaves and comes back; the menu holds nobody up, and no state is loaded in a match
+air 'one stays "$disc" <<< "$meets
+610 save 1
+620 load 1
+630 menu
+1300 quit" & a=$!
+    there "one leaves \"\$disc\" <<< \"\$meets
+620 quit\"; one leaves \"\$disc\" <<< \"30 press circle
+600 shot @2.png
+610 quit\""; wait $a' &
+one_by_one
+# one crashes; the other one goes on
+air 'one survives "$disc" <<< "$meets
+1700 shot @2.png
+1710 quit" & a=$!
+    there "one crashes \"\$disc\" <<< \"\$meets
+620 crash\""; wait $a' &
+one_by_one
+# nothing is broadcast, and one knows the other's address
+BITS=32 air 'one named "$disc" --set lan_peers=nowhere.invalid,10.9.0.2 <<< "$meets
+610 quit" & a=$!
+    there "one called \"\$disc\" <<< \"\$meets
+610 quit\""; wait $a' &
+one_by_one
+wait
+# 30 ms each way with some loss
+air 'tc qdisc add dev here root netem delay 30ms 8ms loss 2%; nsenter --keep-caps -t $other -n tc qdisc add dev there root netem delay 30ms 8ms loss 2%
+    one far-1 "$disc" <<< "$meets
+1300 shot @2.png
+1310 quit" & a=$!
+    there "one far-2 \"\$disc\" <<< \"\$meets
+1300 shot @2.png
+1310 quit\""; wait $a' &
+one_by_one
+# three on one computer, and one that has it switched off
+air 'for n in 1 2 3; do one "three-$n" "$disc" <<< "$meets
+800 shot @2.png
+810 quit" & p="$p $!"; done
+    one off "$disc" --set ad_hoc=off <<< "$meets
+610 quit" & p="$p $!"; wait $p' &
+one_by_one
+# what comes from strangers does nothing
+air 'python3 -I tests/stranger.py $((40 * slower)) > $work/stranger & s=$!
+    for n in 1 2; do one "hostile-$n" "$disc" <<< "$meets
+800 shot @2.png
+810 quit" & p="$p $!"; done; wait $p; kill $s; wait $s' &
+one_by_one
+# the end is quick, with one there and with none; and a port is there only once the game asks for it
+air 'for n in 1 2; do one "ends-$n" "$disc" <<< "$meets
+610 term" & p="$p $!"; done; wait $p; one waiting "$disc" <<< "30 press circle
+200 term"; one quiet "$disc" <<< "100 quit"' &
+one_by_one
+# two copies started together on each of two computers: each pair keeps to itself
+if command -v xvfb-run > /dev/null; then
+    # with `one` in it, as xvfb-run's shell doesn't pass functions on
+    export pairs="$(declare -f one)"'
+    export DRIVER=x11 POGUE_WINDOW_PARENT=$(python3 -Ic "
+import ctypes as c
+x = c.CDLL(\"libX11.so.6\"); x.XOpenDisplay.restype = c.c_void_p; x.XDefaultRootWindow.argtypes = [c.c_void_p]; x.XDefaultRootWindow.restype = c.c_ulong
+print(x.XDefaultRootWindow(x.XOpenDisplay(None)))")
+    for n in 1 2; do one pair-$0-$n "$disc" <<< "$meets
+610 quit" & p="$p $!"; done; wait $p'
+    air 'setsid xvfb-run -a bash -c "$pairs" here & a=$!
+    there "setsid xvfb-run -a bash -c \"\$pairs\" there"; wait $a' &
+fi
+wait
+ended() { local got; got=$(cat "$work/$1/status" 2> /dev/null); [ "$got" = "$2" ] && ok || bad "$1: exit status $got, not $2"; }
+sees() { local blue; read -r _ _ blue <<< "$(colour "$work/$1.png")"; [ "${blue:-0}" -gt 240 ] && ok || bad "$1: not everything has come"; }
+for name in stays leaves survives named called three-1 three-2 three-3 hostile-1 hostile-2 ends-1 ends-2; do ended $name 0; sees $name/1; said $name "played, wrong bytes 0"; done
+for name in far-1 far-2; do ended $name 0; sees $name/2; said $name "played, wrong bytes 0"; done
+for name in off waiting quiet; do ended $name 0; done
+ended crashes 139
+sees leaves/2; said stays "others 0"; [ "$(grep -cx "others 1" "$work/stays/data/memstick/result.txt")" = 2 ] && ok || bad "stays: the other one hasn't come back"
+said survives "others 0"
+grep -q "state 1: .*not" "$work/stays/data/log.txt" && ok || bad "stays: a state was loaded in a match"
+for name in three-1 three-2 three-3; do said $name "others 2"; done
+without off "ad hoc: "; without quiet "ad hoc: port"
+if command -v xvfb-run > /dev/null; then
+    for name in here-1 here-2 there-1 there-2; do ended pair-$name 0; sees pair-$name/1; said pair-$name "others 1"; grep -q "others 2" "$work/pair-$name/data/memstick/result.txt" && bad "pair-$name: with the other computer" || ok; done
+fi
+read -r sent _ heard _ < "$work/stranger"; [ "$sent" -gt 1000 ] && [ "$heard" -gt 0 ] && ok || bad "strangers: $sent sent, $heard heard"
+fi
+echo "$passed $failed" > "$work/together.count" ) > "$work/together.log" 2>&1
+
+[ "$(cd "$work/games" && find . | sort | xargs -d '\n' stat -c '%n %s %Y' | sha256sum)" = "$before" ] && ok || bad "something in the games' folders has changed"
+for each in $parts; do
+    [ $each != files ] || continue
+    cat "$work/$each.log"
+    read -r good wrong < "$work/$each.count" || { good=0 wrong=1; echo "FAILED: part $each didn't end"; }
+    passed=$((passed + good)) failed=$((failed + wrong))
+done
+echo "$passed passed, $failed failed"
+[ $failed = 0 ]

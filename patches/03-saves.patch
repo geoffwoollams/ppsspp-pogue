@@ -1,0 +1,56 @@
+diff --git a/Core/Dialog/SavedataParam.cpp b/Core/Dialog/SavedataParam.cpp
+index 7acb2d2b73..3aff687c1c 100644
+--- a/Core/Dialog/SavedataParam.cpp
++++ b/Core/Dialog/SavedataParam.cpp
+@@ -27,6 +27,12 @@
+ #include "Core/Reporting.h"
+ #include "Core/System.h"
+ #include "Core/Debugger/MemBlockInfo.h"
++namespace pogue::saves {
++// In the host's saves.cpp
++void Begin(const std::string &folder);
++void End(const std::string &folder, bool worked);
++}
++
+ #include "Core/Dialog/SavedataParam.h"
+ #include "Core/Dialog/PSPSaveDialog.h"
+ #include "Core/FileSystems/MetaFileSystem.h"
+@@ -460,6 +466,14 @@ int SavedataParam::Save(SceUtilitySavedataParam* param, const std::string &saveD
+ 
+ 	std::string dirPath = GetSaveFilePath(param, GetSaveDir(param, saveDirName));
+ 
++	// The save is several files, and one without the others is damaged.
++	struct Whole {
++		const std::string name;
++		bool worked = false;
++		explicit Whole(const std::string &n) : name(n) { pogue::saves::Begin(name); }
++		~Whole() { pogue::saves::End(name, worked); }
++	} whole(GetSaveDir(param, saveDirName));
++
+ 	if (!pspFileSystem.GetFileInfo(dirPath).exists) {
+ 		if (!pspFileSystem.MkDir(dirPath)) {
+ 			auto err = GetI18NCategory(I18NCat::ERRORS);
+@@ -569,9 +583,14 @@ int SavedataParam::Save(SceUtilitySavedataParam* param, const std::string &saveD
+ 	}
+ 
+ 	ClearSFOCache();
+-	WritePSPFile(sfopath, sfoData, (SceSize)sfoSize);
++	const bool wroteSfo = WritePSPFile(sfopath, sfoData, (SceSize)sfoSize);
+ 	delete[] sfoData;
+ 	sfoData = nullptr;
++	if (!wroteSfo) {
++		ERROR_LOG(Log::sceUtility, "Error writing file %s", sfopath.c_str());
++		delete[] cryptedData;
++		return SCE_UTILITY_SAVEDATA_ERROR_SAVE_MS_NOSPACE;
++	}
+ 
+ 	if(param->dataBuf.IsValid())	// Can launch save without save data in mode 13
+ 	{
+@@ -632,6 +651,7 @@ int SavedataParam::Save(SceUtilitySavedataParam* param, const std::string &saveD
+ 			WritePSPFile(snd0path, param->snd0FileData.buf, param->snd0FileData.size);
+ 		}
+ 	}
++	whole.worked = true;
+ 	return 0;
+ }
+ 

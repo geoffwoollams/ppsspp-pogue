@@ -1,0 +1,154 @@
+diff --git a/Common/Render/Text/draw_text.cpp b/Common/Render/Text/draw_text.cpp
+index 64f0dfb71e..74ba09a08a 100644
+--- a/Common/Render/Text/draw_text.cpp
++++ b/Common/Render/Text/draw_text.cpp
+@@ -391,6 +391,10 @@ size_t TextDrawer::GetCacheDataSize() const {
+ 	return sz;
+ }
+ 
++namespace pogue {
++TextDrawer *NewTextDrawer(Draw::DrawContext *draw);
++}
++
+ TextDrawer *TextDrawer::Create(Draw::DrawContext *draw) {
+ 	TextDrawer *drawer = nullptr;
+ #if defined(__LIBRETRO__)
+@@ -412,6 +416,8 @@ TextDrawer *TextDrawer::Create(Draw::DrawContext *draw) {
+ 	drawer = new TextDrawerAndroid(draw);
+ #elif USE_SDL3_TTF
+ 	drawer = new TextDrawerSDL(draw);
++#else
++	drawer = pogue::NewTextDrawer(draw);
+ #endif
+ 	if (drawer && !drawer->IsReady()) {
+ 		delete drawer;
+diff --git a/Core/Font/PGF.cpp b/Core/Font/PGF.cpp
+index 92e432ede7..7e30deb373 100644
+--- a/Core/Font/PGF.cpp
++++ b/Core/Font/PGF.cpp
+@@ -699,6 +699,59 @@ static u32 GlyphBufferExtent(const GlyphImage *image) {
+ 	return std::max(rows, lastRow);
+ }
+ 
++// The values of a glyph's bitmap, 0 to 15, row by row or column by column as its flags say.
++void PGF::DecodePixels(const Glyph &glyph, std::vector<u8> *pixels) const {
++	size_t bitPtr = (size_t)glyph.ptr * 8;
++	const int numberPixels = glyph.w * glyph.h;
++	int pixelIndex = 0;
++	pixels->assign(numberPixels, 0);
++	while (pixelIndex < numberPixels && bitPtr + 8 < fontDataSize * 8) {
++		// This is some kind of nibble based RLE compression.
++		int nibble = consumeBits(4, fontData, bitPtr);
++
++		int count;
++		int value = 0;
++		if (nibble < 8) {
++			value = consumeBits(4, fontData, bitPtr);
++			count = nibble + 1;
++		} else {
++			count = 16 - nibble;
++		}
++
++		for (int i = 0; i < count && pixelIndex < numberPixels; i++) {
++			if (nibble >= 8) {
++				value = consumeBits(4, fontData, bitPtr);
++			}
++
++			// Kept as the raw 4 bit value.
++			// Hardware blends at the precision of the destination format, so the widening to 8 bit shouldn't be one here.
++			// See the scale computed in the render loop below.
++			(*pixels)[pixelIndex++] = value;
++		}
++	}
++}
++
++// A character's bitmap, 0 to 15, row by row, for text drawn outside the console's memory.
++bool PGF::GetCharPixels(int charCode, PGFCharInfo *charInfo, std::vector<u8> *pixels) const {
++	Glyph glyph;
++	if (!GetCharGlyph(charCode, FONT_PGF_CHARGLYPH, glyph) || !GetCharInfo(charCode, charInfo, charCode))
++		return false;
++	pixels->clear();
++	if (glyph.w <= 0 || glyph.h <= 0 || (glyph.flags & FONT_PGF_BMP_OVERLAY) == FONT_PGF_BMP_OVERLAY)
++		return true;
++	std::vector<u8> decoded;
++	DecodePixels(glyph, &decoded);
++	if ((glyph.flags & FONT_PGF_BMP_OVERLAY) == FONT_PGF_BMP_H_ROWS) {
++		*pixels = std::move(decoded);
++		return true;
++	}
++	pixels->resize(decoded.size());
++	for (int y = 0; y < glyph.h; y++)
++		for (int x = 0; x < glyph.w; x++)
++			(*pixels)[y * glyph.w + x] = decoded[x * glyph.h + y];
++	return true;
++}
++
+ void PGF::DrawCharacter(const GlyphImage *image, int clipX, int clipY, int clipWidth, int clipHeight, int charCode, int altCharCode, int glyphType) const {
+ 	Glyph glyph;
+ 	if (!GetCharGlyph(charCode, glyphType, glyph)) {
+@@ -755,10 +808,6 @@ void PGF::DrawCharacter(const GlyphImage *image, int clipX, int clipY, int clipW
+ 		return;
+ 	}
+ 
+-	size_t bitPtr = glyph.ptr * 8;
+-	int numberPixels = glyph.w * glyph.h;
+-	int pixelIndex = 0;
+-
+ 	int x = image->xPos64 >> 6;
+ 	int y = image->yPos64 >> 6;
+ 	int xFrac = image->xPos64 & 0x3F;
+@@ -781,32 +830,8 @@ void PGF::DrawCharacter(const GlyphImage *image, int clipX, int clipY, int clipW
+ 	// Use a buffer so we can apply subpixel rendering.
+ 	// TODO: Cache this buffer per glyph?  Maybe even transpose it first?
+ 	std::vector<u8> decodedPixels;
+-	decodedPixels.resize(numberPixels);
+ 
+-	while (pixelIndex < numberPixels && bitPtr + 8 < fontDataSize * 8) {
+-		// This is some kind of nibble based RLE compression.
+-		int nibble = consumeBits(4, fontData, bitPtr);
+-
+-		int count;
+-		int value = 0;
+-		if (nibble < 8) {
+-			value = consumeBits(4, fontData, bitPtr);
+-			count = nibble + 1;
+-		} else {
+-			count = 16 - nibble;
+-		}
+-
+-		for (int i = 0; i < count && pixelIndex < numberPixels; i++) {
+-			if (nibble >= 8) {
+-				value = consumeBits(4, fontData, bitPtr);
+-			}
+-
+-			// Kept as the raw 4 bit value.
+-			// Hardware blends at the precision of the destination format, so the widening to 8 bit shouldn't be one here.
+-			// See the scale computed in the render loop below.
+-			decodedPixels[pixelIndex++] = value;
+-		}
+-	}
++	DecodePixels(glyph, &decodedPixels);
+ 
+ 	auto samplePixel = [&](int xx, int yy) -> u8 {
+ 		if (xx < 0 || yy < 0 || xx >= glyph.w || yy >= glyph.h) {
+diff --git a/Core/Font/PGF.h b/Core/Font/PGF.h
+index acd5af2a3c..bb5694deb9 100644
+--- a/Core/Font/PGF.h
++++ b/Core/Font/PGF.h
+@@ -270,6 +270,8 @@ public:
+ 	void GetFontInfo(PGFFontInfo *fi) const;
+ 	void DrawCharacter(const GlyphImage *image, int clipX, int clipY, int clipWidth, int clipHeight, int charCode, int altCharCode, int glyphType) const;
+ 
++	bool GetCharPixels(int charCode, PGFCharInfo *charInfo, std::vector<u8> *pixels) const;
++
+ 	void DoState(PointerWrap &p);
+ 
+ 	PGFHeader header;
+@@ -284,6 +286,7 @@ private:
+ 	static const int MAX_COMPOSITE_PARTS = 8;
+ 	int GetCompositeParts(const Glyph &glyph, int *parts, int maxParts) const;
+ 
++	void DecodePixels(const Glyph &glyph, std::vector<u8> *pixels) const;
+ 	void SetFontPixel(u32 base, int bpl, int bufWidth, int bufHeight, int x, int y, int pixelColor, FontPixelFormat pixelformat) const;
+ 
+ 	PGFHeaderRev3Extra rev3extra;

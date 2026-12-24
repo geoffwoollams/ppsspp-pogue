@@ -1,0 +1,739 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 773b7c9043..fdca61cc54 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -251,7 +251,8 @@ if(WEBOS)
+ endif()
+ 
+ if(UNIX AND NOT (APPLE OR ANDROID) AND VULKAN)
+-	if(USING_X11_VULKAN)
++	if(HOST)
++	elseif(USING_X11_VULKAN)
+ 		message("Using X11 for Vulkan")
+ 		find_package(X11)
+ 		include_directories(${X11_Xlib_INCLUDE_PATH})
+@@ -261,8 +262,11 @@ if(UNIX AND NOT (APPLE OR ANDROID) AND VULKAN)
+ 	endif()
+ 
+ 	# add_compile_definitions(VK_USE_PLATFORM_XCB_KHR)
+-	find_package(Wayland)
+-	if(NOT WAYLAND_FOUND)
++	if(NOT HOST)
++		find_package(Wayland)
++	endif()
++	if(HOST)
++	elseif(NOT WAYLAND_FOUND)
+ 		message(STATUS "Could not find Wayland libraries, disabling Wayland WSI support for Vulkan.")
+ 	elseif(USE_WAYLAND_WSI)
+ 		include_directories(${WAYLAND_INCLUDE_DIR})
+@@ -275,9 +279,9 @@ if(UNIX AND NOT (APPLE OR ANDROID) AND VULKAN)
+ 	endif()
+ endif()
+ 
+-if(LIBRETRO)
++add_compile_definitions(GLEW_NO_GLU)
++if(LIBRETRO AND NOT HOST)
+ 	add_compile_definitions(__LIBRETRO__)
+-	add_compile_definitions(GLEW_NO_GLU)
+ 	if(NOT MSVC)
+ 		add_compile_options(-fPIC)
+ 	endif()
+@@ -342,7 +346,9 @@ if(USE_NO_MMAP)
+ endif()
+ 
+ # Work around for some misfeature of the current glslang build system
+-include_directories(ext/glslang)
++if(NOT HOST)
++	include_directories(ext/glslang)
++endif()
+ 
+ # Not sure if this is the best way - what about system glew?
+ # Anyway, glew will be going away anyway.
+@@ -445,6 +451,9 @@ if(APPLE)
+ 	set(QUARTZ_CORE_LIBRARY "-framework QuartzCore")
+ endif()
+ 
++if(HOST)
++	include_directories(BEFORE "${HOST}/left-out")
++endif()
+ include_directories("${CMAKE_SOURCE_DIR}")
+ 
+ if(ANDROID_LEGACY)
+@@ -689,7 +698,9 @@ if(USE_FFMPEG AND NOT BUILD_BUNDLED_FFMPEG)
+ endif()
+ 
+ # 1.2.9 for uncompress2 (Core/Util/PSARUnpack.cpp). Older system zlibs (Ubuntu 16.04's) get the bundled one.
+-find_package(ZLIB 1.2.9)
++if(NOT HOST)
++	find_package(ZLIB 1.2.9)
++endif()
+ if(ZLIB_FOUND AND NOT ANDROID)
+ 	include_directories(${ZLIB_INCLUDE_DIR})
+ 	add_compile_definitions(SHARED_ZLIB)
+@@ -736,7 +747,9 @@ if(NOT MSVC)
+ endif()
+ 
+ 
+-find_package(LIBZIP)
++if(NOT HOST)
++	find_package(LIBZIP)
++endif()
+ if(LIBZIP_FOUND AND USE_SYSTEM_LIBZIP)
+ 	include_directories(${LIBZIP_INCLUDE_DIRS})
+ 	add_compile_definitions(SHARED_LIBZIP)
+@@ -1129,7 +1142,10 @@ if(ANDROID OR (LINUX AND ARM_DEVICE) OR (LINUX AND RISCV64) OR (LINUX AND LOONGA
+ 	set(ATOMIC_LIB atomic)
+ endif()
+ 
+-set(GlslangLibs glslang OGLCompiler OSDependent SPIRV spirv-cross-glsl)
++set(GlslangLibs)
++if(NOT HOST)
++	set(GlslangLibs glslang OGLCompiler OSDependent SPIRV spirv-cross-glsl)
++endif()
+ 
+ if (ENABLE_SPVREMAPPER)
+ 	list(APPEND GlslangLibs SPVRemapper)
+@@ -1515,7 +1531,9 @@ if(ATLAS_TOOL)
+ 	setup_target_project(AtlasTool atlastool)
+ endif()
+ 
+-if(LIBRETRO)
++if(HOST)
++	add_subdirectory(${HOST} host)
++elseif(LIBRETRO)
+ 	add_subdirectory(libretro)
+ endif()
+ 
+@@ -1643,7 +1661,7 @@ if(TargetBin)
+ endif()
+ 
+ # installs
+-if(NOT ANDROID)
++if(NOT ANDROID AND NOT HOST)
+ 	file(INSTALL ${BigFontAssets} DESTINATION assets)
+ 	file(INSTALL ${NativeAssets} DESTINATION assets)
+ 	file(INSTALL ${UIImages} DESTINATION assets/ui_images)
+@@ -1827,7 +1845,7 @@ if(MACOSX AND NOT IOS AND TargetBin)
+ 	)
+ endif()
+ 
+-if(UNIX AND NOT ANDROID AND NOT APPLE)
++if(UNIX AND NOT ANDROID AND NOT APPLE AND NOT HOST)
+ 	configure_file(
+ 		"${CMAKE_SOURCE_DIR}/ppsspp.desktop.in"
+ 		"${CMAKE_BINARY_DIR}/ppsspp.desktop"
+diff --git a/Common/CMakeLists.txt b/Common/CMakeLists.txt
+index e80b97ca23..493b9b009b 100644
+--- a/Common/CMakeLists.txt
++++ b/Common/CMakeLists.txt
+@@ -1,8 +1,5 @@
+ if(WIN32)
+ 	set(CommonD3D
+-		GPU/D3D11/thin3d_d3d11.cpp
+-		GPU/D3D11/D3D11Loader.cpp
+-		GPU/D3D11/D3D11Loader.h
+ 	)
+ endif()
+ 
+@@ -36,9 +33,7 @@ endif()
+ 
+ if(APPLE AND NOT LIBRETRO)
+ 	set(CommonMetal
+-		GPU/Metal/MetalGraphicsContext.h
+ 		GPU/Metal/MetalGraphicsContext.mm
+-		GPU/Metal/MetalRenderManager.h
+ 		GPU/Metal/MetalRenderManager.mm
+ 		GPU/Metal/thin3d_metal.mm
+ 	)
+@@ -46,22 +41,7 @@ if(APPLE AND NOT LIBRETRO)
+ endif()
+ 
+ set(CommonVR
+-	VR/OpenXRLoader.cpp
+-	VR/OpenXRLoader.h
+-	VR/PPSSPPVR.cpp
+ 	VR/PPSSPPVR.h
+-	VR/VRBase.cpp
+-	VR/VRBase.h
+-	VR/VRFramebuffer.cpp
+-	VR/VRFramebuffer.h
+-	VR/VRInput.cpp
+-	VR/VRInput.h
+-	VR/VRMath.cpp
+-	VR/VRMath.h
+-	VR/VRRenderer.cpp
+-	VR/VRRenderer.h
+-	VR/VRVulkan.cpp
+-	VR/VRVulkan.h
+ )
+ 
+ add_library(Common STATIC
+@@ -193,41 +173,9 @@ add_library(Common STATIC
+ 	GPU/ShaderWriter.cpp
+ 	GPU/ShaderWriter.h
+ 	GPU/ShaderTranslation.h
+-	GPU/ShaderTranslation.cpp
+ 	GPU/OpenGL/GLFeatures.cpp
+ 	GPU/OpenGL/GLFeatures.h
+ 	${CommonGL}
+-	GPU/Vulkan/VulkanAlloc.h
+-	GPU/Vulkan/VulkanBarrier.cpp
+-	GPU/Vulkan/VulkanBarrier.h
+-	GPU/Vulkan/VulkanDebug.cpp
+-	GPU/Vulkan/VulkanDebug.h
+-	GPU/Vulkan/VulkanDriverVars.h
+-	GPU/Vulkan/VulkanContext.cpp
+-	GPU/Vulkan/VulkanContext.h
+-	GPU/Vulkan/FixedSPIRVCache.h
+-	GPU/Vulkan/VulkanDescSet.cpp
+-	GPU/Vulkan/VulkanDescSet.h
+-	GPU/Vulkan/VulkanFramebuffer.cpp
+-	GPU/Vulkan/VulkanFramebuffer.h
+-	GPU/Vulkan/VulkanImage.cpp
+-	GPU/Vulkan/VulkanImage.h
+-	GPU/Vulkan/VulkanLoader.cpp
+-	GPU/Vulkan/VulkanLoader.h
+-	GPU/Vulkan/VulkanMemory.cpp
+-	GPU/Vulkan/VulkanMemory.h
+-	GPU/Vulkan/VulkanProfiler.cpp
+-	GPU/Vulkan/VulkanProfiler.h
+-	GPU/Vulkan/thin3d_vulkan.cpp
+-	GPU/Vulkan/VulkanRenderManager.cpp
+-	GPU/Vulkan/VulkanRenderManager.h
+-	GPU/Vulkan/VulkanQueueRunner.cpp
+-	GPU/Vulkan/VulkanQueueRunner.h
+-	GPU/Vulkan/VulkanFrameData.cpp
+-	GPU/Vulkan/VulkanFrameData.h
+-	GPU/Vulkan/VulkanPresentation.h
+-	GPU/Vulkan/VulkanGraphicsContext.cpp
+-	GPU/Vulkan/VulkanGraphicsContext.h
+ 	Input/GestureDetector.cpp
+ 	Input/GestureDetector.h
+ 	Input/KeyCodes.h
+@@ -254,8 +202,6 @@ add_library(Common STATIC
+ 	Net/HTTPClient.h
+ 	Net/HTTPHeaders.cpp
+ 	Net/HTTPHeaders.h
+-	Net/HTTPNaettRequest.cpp
+-	Net/HTTPNaettRequest.h
+ 	Net/HTTPRequest.cpp
+ 	Net/HTTPRequest.h
+ 	Net/HTTPServer.cpp
+@@ -273,8 +219,6 @@ add_library(Common STATIC
+ 	Net/WebsocketServer.h
+ 	Profiler/Profiler.cpp
+ 	Profiler/Profiler.h
+-	Render/AtlasGen.cpp
+-	Render/AtlasGen.h
+ 	Render/DropShadow.cpp
+ 	Render/DropShadow.h
+ 	Render/TextureAtlas.cpp
+@@ -287,12 +231,6 @@ add_library(Common STATIC
+ 	Render/Text/Font.h
+ 	Render/Text/draw_text.cpp
+ 	Render/Text/draw_text.h
+-	Render/Text/draw_text_android.cpp
+-	Render/Text/draw_text_android.h
+-	Render/Text/draw_text_win.cpp
+-	Render/Text/draw_text_win.h
+-	Render/Text/draw_text_uwp.cpp
+-	Render/Text/draw_text_uwp.h
+ 	Audio/AudioBackend.h
+ 	Audio/SampleRing.h
+ 	System/Display.cpp
+@@ -358,8 +296,6 @@ add_library(Common STATIC
+ 	FakeCPUDetect.cpp
+ 	ExceptionHandlerSetup.cpp
+ 	ExceptionHandlerSetup.h
+-	GhidraClient.h
+-	GhidraClient.cpp
+ 	Log.h
+ 	Log.cpp
+ 	Log/ConsoleListener.cpp
+@@ -369,14 +305,9 @@ add_library(Common STATIC
+ 	LogReporting.cpp
+ 	LogReporting.h
+ 	MachineContext.h
+-	MemArenaAndroid.cpp
+-	MemArenaDarwin.cpp
+ 	MemArenaPosix.cpp
+-	MemArenaWin32.cpp
+-	MemArenaHorizon.cpp
+ 	MemArena.h
+ 	MemoryUtil.cpp
+-	MemoryUtilHorizon.cpp
+ 	MemoryUtil.h
+ 	MsgHandler.h
+ 	OSVersion.cpp
+@@ -401,8 +332,6 @@ endif()
+ if(USE_LIBNX)
+ 	# The Switch's GL loader, shared with the libretro core (see GLSwitch.h).
+ 	target_sources(Common PRIVATE
+-		${CMAKE_SOURCE_DIR}/libretro/libretro-common/glsym/rglgen.c
+-		${CMAKE_SOURCE_DIR}/libretro/glsym/glsym_gl.c
+ 	)
+ 	# For rglgen.h. After the global libretro/, so the generated glsym headers win.
+ 	target_include_directories(Common PRIVATE ${CMAKE_SOURCE_DIR}/libretro/libretro-common/include)
+@@ -444,7 +373,7 @@ if(WIN32)
+ 	target_link_libraries(Common winmm dsound dxguid d2d1 dwrite d3d11 Version dbghelp)
+ endif()
+ 
+-target_link_libraries(Common ${LIBZIP_LIBRARY} 7zip ${PNG_LIBRARIES} basis_universal ${ZLIB_LIBRARY} pugixml vma gason udis86 ${RT_LIB} ${ATOMIC_LIB})
++target_link_libraries(Common ${LIBZIP_LIBRARY} 7zip ${PNG_LIBRARIES} basis_universal ${ZLIB_LIBRARY} pugixml gason udis86 ${RT_LIB} ${ATOMIC_LIB})
+ 
+ # ZIMLoad.cpp/ZIMSave.cpp, Serializer.cpp, and Render/TextureAtlas.cpp call directly into zstd.
+ if(USE_SYSTEM_ZSTD)
+diff --git a/Common/GPU/Shader.cpp b/Common/GPU/Shader.cpp
+index b8af4469c6..81534f7dc0 100644
+--- a/Common/GPU/Shader.cpp
++++ b/Common/GPU/Shader.cpp
+@@ -1,10 +1,10 @@
++#include <cstring>
+ #include "Common/GPU/Shader.h"
+ 
+ #ifdef USE_CRT_DBG
+ #undef new
+ #endif
+ 
+-#include "ext/glslang/SPIRV/GlslangToSpv.h"
+ 
+ const char *ShaderLanguageAsString(ShaderLanguage lang) {
+ 	switch (lang) {
+@@ -117,99 +117,3 @@ void ShaderLanguageDesc::Init(ShaderLanguage lang) {
+ 		break;
+ 	}
+ }
+-
+-void InitShaderResources(TBuiltInResource &Resources) {
+-	Resources.maxLights = 32;
+-	Resources.maxClipPlanes = 6;
+-	Resources.maxTextureUnits = 32;
+-	Resources.maxTextureCoords = 32;
+-	Resources.maxVertexAttribs = 64;
+-	Resources.maxVertexUniformComponents = 4096;
+-	Resources.maxVaryingFloats = 64;
+-	Resources.maxVertexTextureImageUnits = 32;
+-	Resources.maxCombinedTextureImageUnits = 80;
+-	Resources.maxTextureImageUnits = 32;
+-	Resources.maxFragmentUniformComponents = 4096;
+-	Resources.maxDrawBuffers = 32;
+-	Resources.maxVertexUniformVectors = 128;
+-	Resources.maxVaryingVectors = 8;
+-	Resources.maxFragmentUniformVectors = 16;
+-	Resources.maxVertexOutputVectors = 16;
+-	Resources.maxFragmentInputVectors = 15;
+-	Resources.minProgramTexelOffset = -8;
+-	Resources.maxProgramTexelOffset = 7;
+-	Resources.maxClipDistances = 8;
+-	Resources.maxComputeWorkGroupCountX = 65535;
+-	Resources.maxComputeWorkGroupCountY = 65535;
+-	Resources.maxComputeWorkGroupCountZ = 65535;
+-	Resources.maxComputeWorkGroupSizeX = 1024;
+-	Resources.maxComputeWorkGroupSizeY = 1024;
+-	Resources.maxComputeWorkGroupSizeZ = 64;
+-	Resources.maxComputeUniformComponents = 1024;
+-	Resources.maxComputeTextureImageUnits = 16;
+-	Resources.maxComputeImageUniforms = 8;
+-	Resources.maxComputeAtomicCounters = 8;
+-	Resources.maxComputeAtomicCounterBuffers = 1;
+-	Resources.maxVaryingComponents = 60;
+-	Resources.maxVertexOutputComponents = 64;
+-	Resources.maxGeometryInputComponents = 64;
+-	Resources.maxGeometryOutputComponents = 128;
+-	Resources.maxFragmentInputComponents = 128;
+-	Resources.maxImageUnits = 8;
+-	Resources.maxCombinedImageUnitsAndFragmentOutputs = 8;
+-	Resources.maxCombinedShaderOutputResources = 8;
+-	Resources.maxImageSamples = 0;
+-	Resources.maxVertexImageUniforms = 0;
+-	Resources.maxTessControlImageUniforms = 0;
+-	Resources.maxTessEvaluationImageUniforms = 0;
+-	Resources.maxGeometryImageUniforms = 0;
+-	Resources.maxFragmentImageUniforms = 8;
+-	Resources.maxCombinedImageUniforms = 8;
+-	Resources.maxGeometryTextureImageUnits = 16;
+-	Resources.maxGeometryOutputVertices = 256;
+-	Resources.maxGeometryTotalOutputComponents = 1024;
+-	Resources.maxGeometryUniformComponents = 1024;
+-	Resources.maxGeometryVaryingComponents = 64;
+-	Resources.maxTessControlInputComponents = 128;
+-	Resources.maxTessControlOutputComponents = 128;
+-	Resources.maxTessControlTextureImageUnits = 16;
+-	Resources.maxTessControlUniformComponents = 1024;
+-	Resources.maxTessControlTotalOutputComponents = 4096;
+-	Resources.maxTessEvaluationInputComponents = 128;
+-	Resources.maxTessEvaluationOutputComponents = 128;
+-	Resources.maxTessEvaluationTextureImageUnits = 16;
+-	Resources.maxTessEvaluationUniformComponents = 1024;
+-	Resources.maxTessPatchComponents = 120;
+-	Resources.maxPatchVertices = 32;
+-	Resources.maxTessGenLevel = 64;
+-	Resources.maxViewports = 16;
+-	Resources.maxVertexAtomicCounters = 0;
+-	Resources.maxTessControlAtomicCounters = 0;
+-	Resources.maxTessEvaluationAtomicCounters = 0;
+-	Resources.maxGeometryAtomicCounters = 0;
+-	Resources.maxFragmentAtomicCounters = 8;
+-	Resources.maxCombinedAtomicCounters = 8;
+-	Resources.maxAtomicCounterBindings = 1;
+-	Resources.maxVertexAtomicCounterBuffers = 0;
+-	Resources.maxTessControlAtomicCounterBuffers = 0;
+-	Resources.maxTessEvaluationAtomicCounterBuffers = 0;
+-	Resources.maxGeometryAtomicCounterBuffers = 0;
+-	Resources.maxFragmentAtomicCounterBuffers = 1;
+-	Resources.maxCombinedAtomicCounterBuffers = 1;
+-	Resources.maxAtomicCounterBufferSize = 16384;
+-	Resources.maxTransformFeedbackBuffers = 4;
+-	Resources.maxTransformFeedbackInterleavedComponents = 64;
+-	Resources.maxCullDistances = 8;
+-	Resources.maxCombinedClipAndCullDistances = 8;
+-	Resources.maxSamples = 4;
+-	Resources.maxDualSourceDrawBuffersEXT = 1;
+-	Resources.limits.nonInductiveForLoops = 1;
+-	Resources.limits.whileLoops = 1;
+-	Resources.limits.doWhileLoops = 1;
+-	Resources.limits.generalUniformIndexing = 1;
+-	Resources.limits.generalAttributeMatrixVectorIndexing = 1;
+-	Resources.limits.generalVaryingIndexing = 1;
+-	Resources.limits.generalSamplerIndexing = 1;
+-	Resources.limits.generalVariableIndexing = 1;
+-	Resources.limits.generalConstantMatrixVectorIndexing = 1;
+-}
+diff --git a/Core/CMakeLists.txt b/Core/CMakeLists.txt
+index 55e2b70e5c..cb2952221e 100644
+--- a/Core/CMakeLists.txt
++++ b/Core/CMakeLists.txt
+@@ -118,8 +118,6 @@ endif()
+ set(CmdLine)
+ if(NOT LIBRETRO)
+ 	list(APPEND CmdLine
+-		CmdLine.cpp
+-		CmdLine.h
+ 	)
+ endif()
+ 
+@@ -130,70 +128,12 @@ endif()
+ set(CoreNonLibretro)
+ if(NOT LIBRETRO)
+ 	list(APPEND CoreNonLibretro
+-		WebServer.cpp
+-		WebServer.h
+-		EmuThread.cpp
+-		EmuThread.h
+-		TiltEventProcessor.cpp
+-		TiltEventProcessor.h
+ 		Debugger/DisassemblyManager.cpp
+ 		Debugger/DisassemblyManager.h
+-		Debugger/WebSocket.cpp
+-		Debugger/WebSocket.h
+-		Debugger/WebSocket/BreakpointSubscriber.cpp
+-		Debugger/WebSocket/BreakpointSubscriber.h
+-		Debugger/WebSocket/CPUCoreSubscriber.cpp
+-		Debugger/WebSocket/CPUCoreSubscriber.h
+-		Debugger/WebSocket/DisasmSubscriber.cpp
+-		Debugger/WebSocket/DisasmSubscriber.h
+-		Debugger/WebSocket/GameBroadcaster.cpp
+-		Debugger/WebSocket/GameBroadcaster.h
+-		Debugger/WebSocket/GameSubscriber.cpp
+-		Debugger/WebSocket/GameSubscriber.h
+-		Debugger/WebSocket/ClientConfigSubscriber.cpp
+-		Debugger/WebSocket/ClientConfigSubscriber.h
+-		Debugger/WebSocket/GPUBufferSubscriber.cpp
+-		Debugger/WebSocket/GPUBufferSubscriber.h
+-		Debugger/WebSocket/GPUDisasmSubscriber.cpp
+-		Debugger/WebSocket/GPUDisasmSubscriber.h
+-		Debugger/WebSocket/GPURecordSubscriber.cpp
+-		Debugger/WebSocket/GPURecordSubscriber.h
+-		Debugger/WebSocket/GPUStatsSubscriber.cpp
+-		Debugger/WebSocket/GPUStatsSubscriber.h
+-		Debugger/WebSocket/HLEKernelObjectSubscriber.cpp
+-		Debugger/WebSocket/HLEKernelObjectSubscriber.h
+-		Debugger/WebSocket/HLESubscriber.cpp
+-		Debugger/WebSocket/HLESubscriber.h
+-		Debugger/WebSocket/InputBroadcaster.cpp
+-		Debugger/WebSocket/InputBroadcaster.h
+-		Debugger/WebSocket/InputSubscriber.cpp
+-		Debugger/WebSocket/InputSubscriber.h
+-		Debugger/WebSocket/LogBroadcaster.cpp
+-		Debugger/WebSocket/LogBroadcaster.h
+-		Debugger/WebSocket/LogConfigSubscriber.cpp
+-		Debugger/WebSocket/LogConfigSubscriber.h
+-		Debugger/WebSocket/MemoryInfoSubscriber.cpp
+-		Debugger/WebSocket/MemoryInfoSubscriber.h
+-		Debugger/WebSocket/MemorySubscriber.cpp
+-		Debugger/WebSocket/MemorySubscriber.h
+-		Debugger/WebSocket/ReplaySubscriber.cpp
+-		Debugger/WebSocket/ReplaySubscriber.h
+-		Debugger/WebSocket/SteppingBroadcaster.cpp
+-		Debugger/WebSocket/SteppingBroadcaster.h
+-		Debugger/WebSocket/SteppingSubscriber.cpp
+-		Debugger/WebSocket/SteppingSubscriber.h
+-		Debugger/WebSocket/WebSocketUtils.cpp
+-		Debugger/WebSocket/WebSocketUtils.h
+ 		HW/GranularMixer.cpp
+ 		HW/GranularMixer.h
+ 		HW/StereoResampler.cpp
+ 		HW/StereoResampler.h
+-		MIPS/MIPSAsm.cpp
+-		MIPS/MIPSAsm.h
+-		Util/GameManager.cpp
+-		Util/GameManager.h
+-		Util/VideoPlayer.cpp
+-		Util/VideoPlayer.h
+ 	)
+ endif()
+ 
+@@ -204,7 +144,6 @@ endif()
+ # target_link_libraries(Core ...) requires the Core target to already exist. So the defines have to
+ # land before add_library(Core STATIC ...) further up this file, while linking miniupnpc into Core
+ # has to happen after it. Previously this whole block sat after add_library(Core STATIC ...), which
+-# meant Core/Util/PortManager.cpp (built as part of that same add_library call) never actually saw
+ # WITH_UPNP or any of the other defines below - UPnP support was silently compiled out everywhere.
+ if(USE_MINIUPNPC)
+ 	if(USE_SYSTEM_MINIUPNPC)
+@@ -304,10 +243,6 @@ add_library(Core STATIC
+ 	KeyMap.h
+ 	KeyMapDefaults.cpp
+ 	KeyMapDefaults.h
+-	LuaContext.cpp
+-	LuaContext.h
+-	RetroAchievements.h
+-	RetroAchievements.cpp
+ 	Debugger/Breakpoints.cpp
+ 	Debugger/Breakpoints.h
+ 	Debugger/DebugInterface.h
+@@ -699,8 +634,6 @@ add_library(Core STATIC
+ 	Util/GameDB.h
+ 	Util/PathUtil.cpp
+ 	Util/PathUtil.h
+-	Util/PortManager.cpp
+-	Util/PortManager.h
+ 	Util/BlockAllocator.cpp
+ 	Util/BlockAllocator.h
+ 	Util/PPGeDraw.cpp
+@@ -713,12 +646,6 @@ add_library(Core STATIC
+ 	Util/PkgUnpack.h
+ 	Util/RecentFiles.cpp
+ 	Util/RecentFiles.h
+-	${CMAKE_SOURCE_DIR}/ext/disarm.cpp
+-	${CMAKE_SOURCE_DIR}/ext/disarm.h
+-	${CMAKE_SOURCE_DIR}/ext/riscv-disas.cpp
+-	${CMAKE_SOURCE_DIR}/ext/riscv-disas.h
+-	${CMAKE_SOURCE_DIR}/ext/loongarch-disasm.cpp
+-	${CMAKE_SOURCE_DIR}/ext/loongarch-disasm.h
+ 	${CMAKE_BINARY_DIR}/git-version.cpp
+ )
+ 
+@@ -739,10 +666,11 @@ if(ANDROID)
+ 	endif()
+ endif()
+ 
+-list(APPEND CoreExtraLibs armips)
++if(NOT HOST)
++	list(APPEND CoreExtraLibs armips rcheevos lua aemu_postoffice_client aemu_postoffice_server)
++endif()
+ 
+-target_link_libraries(Core GPU Common chdr kirk cityhash sfmt19937 xbrz xxhash libdeflate rcheevos at3_standalone lua
+-	aemu_postoffice_client aemu_postoffice_server ${CoreExtraLibs} ${CMAKE_DL_LIBS})
++target_link_libraries(Core GPU Common chdr kirk cityhash sfmt19937 xbrz xxhash libdeflate at3_standalone ${CoreExtraLibs} ${CMAKE_DL_LIBS})
+ 
+ # Winsock
+ if(WIN32)
+diff --git a/Core/Config.cpp b/Core/Config.cpp
+index 39bb5fd5d1..7d8985c30d 100644
+--- a/Core/Config.cpp
++++ b/Core/Config.cpp
+@@ -1790,9 +1790,6 @@ void Config::Init() {
+ }
+ 
+ Config::~Config() {
+-	if (bUpdatedInstanceCounter) {
+-		ShutdownInstanceCounter();
+-	}
+ }
+ 
+ void Config::Reload() {
+@@ -1884,10 +1881,8 @@ std::string Config::GetConfigAsString() {
+ void Config::Load(const char *iniFileName, const char *controllerIniFilename) {
+ 	double startTime = time_now_d();
+ 
+-	if (!bUpdatedInstanceCounter) {
+-		InitInstanceCounter();
+-		bUpdatedInstanceCounter = true;
+-	}
++	// Copies don't count each other: each has a data folder, and in it an address of its own.
++	PPSSPP_ID = 1;
+ 
+ 	g_DownloadManager.SetUserAgent(StringFromFormat("PPSSPP/%s", PPSSPP_GIT_VERSION));
+ 
+diff --git a/Core/Util/PathUtil.cpp b/Core/Util/PathUtil.cpp
+index caa91ba8ba..0ff5e6eb4d 100644
+--- a/Core/Util/PathUtil.cpp
++++ b/Core/Util/PathUtil.cpp
+@@ -193,13 +193,9 @@ bool CreateSysDirectories() {
+ 	// Create the default directories that a real PSP creates. Good for homebrew so they can
+ 	// expect a standard environment. Skipping THEME though, that's pointless.
+ 	static const PSPDirectories sysDirs[] = {
+-		DIRECTORY_CHEATS,
+ 		DIRECTORY_SAVEDATA,
+-		DIRECTORY_SAVESTATE,
+ 		DIRECTORY_GAME,
+ 		DIRECTORY_SYSTEM,
+-		DIRECTORY_TEXTURES,
+-		DIRECTORY_PLUGINS,
+ 		DIRECTORY_CACHE,
+ 	};
+ 
+diff --git a/GPU/CMakeLists.txt b/GPU/CMakeLists.txt
+index 7a23a6dc9a..932cbbccd0 100644
+--- a/GPU/CMakeLists.txt
++++ b/GPU/CMakeLists.txt
+@@ -26,41 +26,9 @@ set(GPU_GLES
+ )
+ 
+ set(GPU_VULKAN
+-	Vulkan/DebugVisVulkan.cpp
+-	Vulkan/DebugVisVulkan.h
+-	Vulkan/DrawEngineVulkan.cpp
+-	Vulkan/DrawEngineVulkan.h
+-	Vulkan/FramebufferManagerVulkan.cpp
+-	Vulkan/FramebufferManagerVulkan.h
+-	Vulkan/GPU_Vulkan.cpp
+-	Vulkan/GPU_Vulkan.h
+-	Vulkan/PipelineManagerVulkan.cpp
+-	Vulkan/PipelineManagerVulkan.h
+-	Vulkan/ShaderManagerVulkan.cpp
+-	Vulkan/ShaderManagerVulkan.h
+-	Vulkan/StateMappingVulkan.cpp
+-	Vulkan/StateMappingVulkan.h
+-	Vulkan/TextureCacheVulkan.cpp
+-	Vulkan/TextureCacheVulkan.h
+-	Vulkan/VulkanUtil.cpp
+-	Vulkan/VulkanUtil.h
+ )
+ 
+ set(GPU_D3D11
+-	D3D11/DrawEngineD3D11.cpp
+-	D3D11/DrawEngineD3D11.h
+-	D3D11/FramebufferManagerD3D11.cpp
+-	D3D11/FramebufferManagerD3D11.h
+-	D3D11/GPU_D3D11.cpp
+-	D3D11/GPU_D3D11.h
+-	D3D11/D3D11Util.cpp
+-	D3D11/D3D11Util.h
+-	D3D11/ShaderManagerD3D11.cpp
+-	D3D11/ShaderManagerD3D11.h
+-	D3D11/StateMappingD3D11.cpp
+-	D3D11/StateMappingD3D11.h
+-	D3D11/TextureCacheD3D11.cpp
+-	D3D11/TextureCacheD3D11.h
+ )
+ 
+ # We build Vulkan even on Apple to avoid annoying build differences.
+@@ -73,15 +41,10 @@ if(WIN32)
+ endif()
+ if(APPLE AND NOT LIBRETRO)
+ 	set(GPU_METAL
+-		Metal/DrawEngineMetal.h
+ 		Metal/DrawEngineMetal.mm
+-		Metal/FramebufferManagerMetal.h
+ 		Metal/FramebufferManagerMetal.mm
+-		Metal/GPU_Metal.h
+ 		Metal/GPU_Metal.mm
+-		Metal/ShaderManagerMetal.h
+ 		Metal/ShaderManagerMetal.mm
+-		Metal/TextureCacheMetal.h
+ 		Metal/TextureCacheMetal.mm
+ 	)
+ 	set_source_files_properties(Metal/DrawEngineMetal.mm Metal/FramebufferManagerMetal.mm Metal/GPU_Metal.mm Metal/ShaderManagerMetal.mm Metal/TextureCacheMetal.mm PROPERTIES COMPILE_FLAGS -fobjc-arc)
+diff --git a/GPU/GPU.cpp b/GPU/GPU.cpp
+index ddd41211a9..01d11c85bb 100644
+--- a/GPU/GPU.cpp
++++ b/GPU/GPU.cpp
+@@ -64,15 +64,6 @@ static GPUCommon *CreateGPUCore(GPUCore gpuCore, GraphicsContext *ctx, Draw::Dra
+ 		return new GPU_D3D11(ctx, draw);
+ #else
+ 		return nullptr;
+-#endif
+-#if !PPSSPP_PLATFORM(SWITCH) && !PPSSPP_PLATFORM(UWP)
+-	case GPUCORE_VULKAN:
+-		if (!ctx) {
+-			// Can this happen?
+-			ERROR_LOG(Log::G3D, "Unable to init Vulkan GPU backend, no context");
+-			return nullptr;
+-		}
+-		return new GPU_Vulkan(ctx, draw);
+ #endif
+ 	case GPUCORE_METAL:
+ #if PPSSPP_API(METAL)
+diff --git a/ext/CMakeLists.txt b/ext/CMakeLists.txt
+index 3f3c2a70ae..8276a0d171 100644
+--- a/ext/CMakeLists.txt
++++ b/ext/CMakeLists.txt
+@@ -5,7 +5,9 @@ if(WIN32 OR USE_LIBNX)
+ 	set(ARMIPS_USE_STD_FILESYSTEM ON CACHE BOOL "" FORCE)
+ endif()
+ 
+-add_subdirectory(armips)
++if(NOT HOST)
++	add_subdirectory(armips)
++endif()
+ 
+ if(NOT USING_GLES2 AND NOT NO_OPENGL)
+ 	add_subdirectory(glew)
+@@ -41,19 +43,23 @@ set(ENABLE_GLSLANG_INSTALL OFF)
+ if (USE_LIBNX)
+ 	set(UNIX ON CACHE BOOL "" FORCE)
+ endif()
+-add_subdirectory(glslang EXCLUDE_FROM_ALL)
++if(NOT HOST)
++	add_subdirectory(glslang EXCLUDE_FROM_ALL)
++endif()
+ if (USE_LIBNX)
+ 	unset(UNIX CACHE)
+ endif()
+ 
+ add_subdirectory(snappy)
+-add_subdirectory(lua-build)
++if(NOT HOST)
++	add_subdirectory(lua-build)
++	add_subdirectory(SPIRV-Cross-build)
++	add_subdirectory(rcheevos-build)
++	add_subdirectory(vma)
++endif()
+ add_subdirectory(at3_standalone)
+ add_subdirectory(udis86)
+-add_subdirectory(SPIRV-Cross-build)
+-add_subdirectory(rcheevos-build)
+ add_subdirectory(gason)
+-add_subdirectory(vma)
+ add_subdirectory(cityhash)
+ add_subdirectory(lzma-sdk)
+ add_subdirectory(basis_universal)
+@@ -73,6 +79,7 @@ add_library(libdeflate STATIC
+ 	libdeflate/lib/utils.c
+ )
+ 
++if(NOT HOST)
+ set(aemu_postoffice_client_obj
+ 	aemu_postoffice/client/postoffice.c
+ 	aemu_postoffice/client/postoffice_mem_stdc.c
+@@ -126,6 +133,7 @@ endif()
+ add_library(aemu_postoffice_server STATIC
+ 	${aemu_postoffice_server_obj}
+ )
++endif()
+ 
+ 
+ set(FT_REQUIRE_ZLIB OFF CACHE BOOL "" FORCE)
+diff --git a/git-version.cmake b/git-version.cmake
+index 9129256701..a8e8f912e7 100644
+--- a/git-version.cmake
++++ b/git-version.cmake
+@@ -1,5 +1,5 @@
+ set(GIT_VERSION_FILE "${OUTPUT_DIR}/git-version.cpp")
+-set(GIT_VERSION "unknown")
++set(GIT_VERSION "v2.0.2")
+ set(GIT_VERSION_UPDATE "1")
+ 
+ find_package(Git)

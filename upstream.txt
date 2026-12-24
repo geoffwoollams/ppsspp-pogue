@@ -1,0 +1,121 @@
+# Whose source is in upstream/, which is built from as it is, with patches/ over a copy of PPSSPP's: a name, where from, and
+# the commit. Under each is what isn't included, in .gitignore's way of writing. .git* isn't in any of them, as those files
+# would steer this repository's git.
+# scripts/update-source.sh writes the folder from this file, and the commits here.
+ppsspp https://github.com/hrydgard/ppsspp.git facf1f401c5fe1cf56c66463352c80ec1f2f7419
+    /*
+    !/LICENSE.TXT
+    !/README.md
+    !/CMakeLists.txt
+    !/git-version.cmake
+    !/ppsspp_config.h
+    !/cmake/
+    !/Common/
+    !/Core/
+    !/GPU/
+    !/ext/
+    !/assets/
+    # other systems
+    *.vcxproj
+    *.vcxproj.filters
+    *.mm
+    *Android*
+    !/Common/File/Android*
+    *Win32*
+    *Horizon*
+    *Darwin*
+    /cmake/Toolchains/
+    /Common/GPU/D3D11/
+    /Common/GPU/Metal/
+    /Common/Battery/
+    /GPU/D3D11/
+    /GPU/Metal/
+    # Vulkan
+    /Common/GPU/Vulkan/
+    /GPU/Vulkan/
+    /ext/vulkan/
+    /ext/vma/
+    /ext/SPIRV-Cross-build/
+    # its own menus and tools, the debugger, remote sharing, online services
+    /Common/VR/*
+    !/Common/VR/PPSSPPVR.h
+    /Core/LuaContext.*
+    /Core/RetroAchievements.*
+    /Core/MIPS/MIPSAsm.*
+    /Common/GPU/ShaderTranslation.cpp
+    /Common/Net/HTTPNaettRequest.*
+    /Common/GhidraClient.*
+    /Common/Render/AtlasGen.*
+    /Common/Render/Text/draw_text_*
+    /Core/Debugger/WebSocket/
+    /Core/Debugger/WebSocket.*
+    /Core/WebServer.*
+    /Core/EmuThread.*
+    /Core/CmdLine.*
+    /Core/TiltEventProcessor.*
+    /Core/Util/GameManager.*
+    /Core/Util/PortManager.*
+    /Core/Util/VideoPlayer.*
+    /ext/discord-rpc-build/
+    /ext/imgui/
+    /ext/lua-build/
+    /ext/naett*/
+    /ext/native/
+    /ext/oboe-build/
+    /ext/rcheevos-build/
+    /ext/sol/
+    /ext/cmake/armips/
+    /ext/disarm.*
+    /ext/riscv-disas.*
+    /ext/loongarch-disasm.*
+    /ext/portable-file-dialogs/
+    /ext/glslang-build/
+    /ext/miniupnp-build/
+    /ext/stb/
+    # of the files it brings: what is for its games' compatibility, and the words of the console's own dialogs
+    /assets/*
+    !/assets/compat.ini
+    !/assets/knownfuncs.ini
+    !/assets/lang/
+ppsspp/ext/cpu_features https://github.com/google/cpu_features.git fd4ffc1632db7b4e763bd28ffa6fc9d761cf3587
+    /ndk_compat/
+    /test/
+    /scripts/
+ppsspp/ext/libchdr https://github.com/rtissera/libchdr.git 47d794151b2b64f6aba60304e6480f4f5a2bc24b
+    /docs/
+    /tests/
+    /contrib/
+    /deps/miniz*
+    /deps/zstd*
+ppsspp/ext/rapidjson https://github.com/Tencent/rapidjson.git 73063f5002612c6bf64fe24f851cd5cc0d83eef9
+    /*
+    !/include/
+    !/license.txt
+ppsspp/ext/zstd https://github.com/facebook/zstd.git 916e8e70b33317d469a41ee837e47317807815c8
+    /*
+    !/LICENSE
+    !/lib/
+    /lib/legacy/
+    /lib/deprecated/
+SDL3 https://github.com/libsdl-org/SDL.git 147a8ee32dbf9ac02f3794964490687b6bbda1bc
+    /*.md
+    !/README.md
+    !/CREDITS.md
+    /VisualC/
+    /VisualC-GDK/
+    /Xcode/
+    /android-project/
+    /docs/
+    /examples/
+    /test/
+    /src/hidapi/documentation/
+    /src/hidapi/testgui/
+pogue-overlay https://github.com/geoffwoollams/pogue-overlay.git 2c1f1b67bf8a076c742dbbb9edf3572282ba9d56
+    # not built
+    /demo/
+    /docker/
+    /docs/
+    /scripts/
+    /tests/
+# The crates pogue-overlay's core/Cargo.lock names, as cargo vendor writes them. Each has its licence with it
+crates https://crates.io pogue-overlay/core/Cargo.lock

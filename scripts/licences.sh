@@ -1,0 +1,69 @@
+#!/bin/bash
+# Print the licences of everything linked into ppsspp-pogue or built into it: a release's THIRD-PARTY.
+# usage: scripts/licences.sh TAG [FOLDER...]    after scripts/build.sh, of build/release and build/release-aarch64 or of others
+# Fails if one is missing. Adding a library: a line that shows its licence below, and its folder in "known".
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tag=$1; shift
+[ $# -gt 0 ] || set -- build/release build/release-aarch64
+ext=upstream/ppsspp/ext
+show() {
+    local text; text=$(cat)
+    [ -n "$text" ] || { echo "nothing to show for $1" >&2; exit 1; }
+    printf '\n======== %s\n\n%s\n' "$1" "$text"
+}
+comment() { awk '/\/\*/ {on = 1} on {print} /\*\// {if (on) exit}' "$1"; } # a file's first comment
+# (one container for all that is asked of it)
+work=$(mktemp -d)
+trap 'rm -rf "${work:?}"' EXIT
+docker run --rm --init --network none -u "$(id -u):$(id -g)" -v "$PWD:$PWD:ro" -v "$work:/work" -w "$PWD" ppsspp-pogue-build sh -ec '
+    cat /usr/share/doc/libstdc++-11-dev/copyright > /work/libstdc++ && cat /usr/share/common-licenses/Apache-2.0 > /work/apache &&
+    for each; do ninja -C "$each" -t deps; done > /work/deps' sh "$@"
+
+echo "What is in ppsspp-pogue besides its own code, and the licences it comes under. ppsspp-pogue is under the GNU General Public
+License, version 3 (LICENSE). Its own work has an attribution that must be kept (NOTICE). The source of all of it, as it is
+built here, is ppsspp-pogue-source.tar.xz in the same release, and https://github.com/geoffwoollams/ppsspp-pogue at $tag."
+printf '\n======== PPSSPP\n\nBy Henrik Rydgård and the PPSSPP project, with parts by the Dolphin project.
+https://github.com/hrydgard/ppsspp, under the GNU General Public License, version 2 (below) or any later version.\n'
+show "PPSSPP: LICENSE.TXT" < upstream/ppsspp/LICENSE.TXT
+comment $ext/libkirk/kirk_engine.h | show "libkirk: kirk_engine.h (GNU General Public License, version 3 or later: LICENSE)"
+{ comment <(sed 1d $ext/libkirk/AES.c); head -4 $ext/libkirk/ec.c; } | show "libkirk: AES.c, ec.c, bn.c"
+grep '^// \*' $ext/xbrz/xbrz.h | show "xBRZ: xbrz.h (GNU General Public License, version 3: LICENSE)"
+show "FFmpeg, and at3_standalone, which is taken from it: LICENSE.md" < $ext/ffmpeg/LICENSE.md
+show "FFmpeg: COPYING.LGPLv2.1" < $ext/ffmpeg/COPYING.LGPLv2.1
+{ sed -n '1,/^#pragma once/p' $ext/basis_universal/basisu_transcoder.h | grep '^//'; cat "$work/apache"; } | show "Basis Universal: basisu_transcoder.h, and the Apache License 2.0"
+show "cpu_features: LICENSE" < $ext/cpu_features/LICENSE
+show "CityHash: COPYING" < $ext/cityhash/COPYING
+show "gason: LICENSE" < $ext/gason/LICENSE
+comment $ext/glew/glew.c | show "GLEW: glew.c"
+{ head -3 $ext/jpge/jpge.h; head -3 $ext/jpge/jpgd.h; } | show "jpge, jpgd: jpge.h, jpgd.h"
+show "libchdr: LICENSE.txt" < $ext/libchdr/LICENSE.txt
+show "lzma: LICENSE" < $ext/libchdr/deps/lzma-26.02/LICENSE
+head -2 $ext/lzma-sdk/7zTypes.h | show "LZMA SDK: 7zTypes.h"
+show "libdeflate: COPYING" < $ext/libdeflate/COPYING
+sed -n '/^ \* COPYRIGHT NOTICE, DISCLAIMER, and LICENSE/,/^ \*\//p' $ext/libpng17/png.h | show "libpng: png.h"
+comment $ext/libzip/zip.h | show "libzip: zip.h"
+{ sed -n '1,/\*\//p' $ext/pugixml/pugixml.hpp; tail -24 $ext/pugixml/pugixml.hpp; } | show "pugixml: pugixml.hpp"
+{ comment $ext/sfmt19937/SFMT.h; sed -e '1,/^Redistribution and use/{/^Redistribution and use/!d}' -e 's/Neither the name of Google Inc. nor/Neither the names of Hiroshima University, The University of Tokyo nor/' $ext/snappy/COPYING | sed '/^===/,$d'; } | show "SFMT: SFMT.h"
+show "Snappy: COPYING" < $ext/snappy/COPYING
+show "udis86: LICENSE" < $ext/udis86/LICENSE
+show "zlib: LICENSE" < $ext/zlib/LICENSE
+show "zstd: LICENSE" < $ext/zstd/LICENSE
+show "The Noto fonts: OFL.txt" < src/assets/font/OFL.txt
+show "SDL3: LICENSE.txt" < upstream/SDL3/LICENSE.txt
+show "pogue-overlay: THIRD-PARTY.md" < upstream/pogue-overlay/THIRD-PARTY.md
+show "pogue-overlay: COPYING.LIB" < upstream/pogue-overlay/COPYING.LIB
+show "pogue-overlay: NOTICE" < upstream/pogue-overlay/NOTICE
+show "libstdc++: copyright" < "$work/libstdc++"
+
+# everything that went into the build is shown above
+known=' at3_standalone basis_universal cityhash cpu_features ffmpeg ffmpeg-build gason glew jpge libchdr libdeflate libkirk libpng17 libzip lzma-26.02 lzma-sdk pugixml sfmt19937 snappy udis86 xbrz zlib zstd '
+used=$(grep -oP 'build/ppsspp/ext/(libchdr/deps/)?\K[^/ ]+(?=/)' "$work/deps" | sort -u | grep -vx deps)
+[ -n "$used" ]
+for d in $used; do [[ $known == *" $d "* ]] || { echo "no licence listed for $d" >&2; exit 1; }; done
+# pogue-overlay has the crates' licences
+for c in upstream/crates/*/; do
+    c=$(basename "$c")
+    grep -qF "| ${c%-*} | ${c##*-} |" upstream/pogue-overlay/THIRD-PARTY.md || { echo "no licence listed for the crate $c" >&2; exit 1; }
+done
+if grep -rIlE 'CC[- ]BY-NC|NonCommercial' upstream >&2; then echo "code under a licence the GPL doesn't allow" >&2; exit 1; fi
