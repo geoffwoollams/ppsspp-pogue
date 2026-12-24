@@ -47,10 +47,20 @@ comment $ext/libzip/zip.h | show "libzip: zip.h"
 { comment $ext/sfmt19937/SFMT.h; sed -e '1,/^Redistribution and use/{/^Redistribution and use/!d}' -e 's/Neither the name of Google Inc. nor/Neither the names of Hiroshima University, The University of Tokyo nor/' $ext/snappy/COPYING | sed '/^===/,$d'; } | show "SFMT: SFMT.h"
 show "Snappy: COPYING" < $ext/snappy/COPYING
 show "udis86: LICENSE" < $ext/udis86/LICENSE
+comment $ext/xxhash.c | show "xxHash: xxhash.c"
 show "zlib: LICENSE" < $ext/zlib/LICENSE
 show "zstd: LICENSE" < $ext/zstd/LICENSE
 show "The Noto fonts: OFL.txt" < src/assets/font/OFL.txt
-show "SDL3: LICENSE.txt" < upstream/SDL3/LICENSE.txt
+sdl=upstream/SDL3
+show "SDL3: LICENSE.txt" < $sdl/LICENSE.txt
+show "yuv2rgb, in SDL3: LICENSE" < $sdl/src/video/yuv2rgb/LICENSE
+comment $sdl/src/events/imKStoUCS.c | show "imKStoUCS, in SDL3: imKStoUCS.c"
+comment $sdl/src/libm/e_atan2.c | show "the mathematics of uClibc, in SDL3: src/libm"
+{ cat $sdl/src/hidapi/LICENSE.txt; echo; cat $sdl/src/hidapi/LICENSE-bsd.txt; } | show "HIDAPI, in SDL3, here under the second of these: LICENSE.txt, LICENSE-bsd.txt"
+comment $sdl/src/video/x11/edid-parse.c | show "the reader of displays' data, in SDL3: edid-parse.c"
+comment $sdl/src/video/x11/xsettings-client.c | show "the reader of X settings, in SDL3: xsettings-client.c"
+comment $sdl/src/joystick/controller_type.c | show "the list of controllers, in SDL3: controller_type.c"
+for each in $sdl/wayland-protocols/*.xml; do echo "$(basename "$each"):"; sed -n '/<copyright>/,/<\/copyright>/p' "$each"; done | sed 's/<[^>]*>//g' | show "the Wayland protocols, in SDL3"
 show "pogue-overlay: THIRD-PARTY.md" < upstream/pogue-overlay/THIRD-PARTY.md
 show "pogue-overlay: COPYING.LIB" < upstream/pogue-overlay/COPYING.LIB
 show "pogue-overlay: NOTICE" < upstream/pogue-overlay/NOTICE
@@ -58,6 +68,8 @@ show "libstdc++: copyright" < "$work/libstdc++"
 
 # everything that went into the build is shown above
 known=' at3_standalone basis_universal cityhash cpu_features ffmpeg ffmpeg-build gason glew jpge libchdr libdeflate libkirk libpng17 libzip lzma-26.02 lzma-sdk pugixml sfmt19937 snappy udis86 xbrz zlib zstd '
+files=$(grep -oP 'build/ppsspp/ext/\K[^/ ]+\.(c|cpp)(?=\s|$)' "$work/deps" | sort -u)
+[ "$files" = xxhash.c ] || { echo "no licence listed for one of $files" >&2; exit 1; }
 used=$(grep -oP 'build/ppsspp/ext/(libchdr/deps/)?\K[^/ ]+(?=/)' "$work/deps" | sort -u | grep -vx deps)
 [ -n "$used" ]
 for d in $used; do [[ $known == *" $d "* ]] || { echo "no licence listed for $d" >&2; exit 1; }; done

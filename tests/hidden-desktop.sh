@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs a command on an invisible desktop, never on the real one and never with a nested KWin, which can end the real session.
+# Runs a command on an invisible desktop, never on the real one.
 # usage: tests/hidden-desktop.sh x11|wayland COMMAND...
 #   x11      Xvfb, with Mesa's software OpenGL
 #   wayland  headless gamescope, for any graphics card: VK_DRIVER_FILES names its driver for gamescope and

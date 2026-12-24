@@ -1,7 +1,6 @@
 #!/bin/bash
 # Build what a ppsspp-pogue release publishes into dist/<tag>/, and write downloads_psp.txt for it.
 # usage: scripts/release.sh <tag>    on a clean checkout, tagged <tag>
-# Then publish dist/<tag>/* as the GitHub release <tag> and commit downloads_psp.txt.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tag=$1 out=dist/$1
