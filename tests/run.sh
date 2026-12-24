@@ -4,7 +4,7 @@
 # SLOWER=N gives everything N times as long. What it made stays in build/tests/ to look at.
 cd "$(dirname "$0")/.." || exit 1
 parts=${*:-files plays menu errors stuck share window together}
-work=$PWD/build/tests program=${PPSSPP_POGUE:-$PWD/dist/ppsspp-pogue} slower=${SLOWER:-1} failed=0 passed=0
+work=$PWD/build/${WORK:-tests} program=${PPSSPP_POGUE:-$PWD/dist/ppsspp-pogue} slower=${SLOWER:-1} failed=0 passed=0
 rm -rf "$work"; mkdir -p "$work/games"
 # no way to the real desktop, its D-Bus or its speakers, whatever a driver tries
 export XDG_RUNTIME_DIR=$work/run; mkdir -m 700 "$XDG_RUNTIME_DIR"
@@ -41,10 +41,12 @@ info homebrew 'd[0]["name"], d[0]["id"]' "('Homebrew', 'TEST00002')"
 info homebrew/EBOOT.PBP 'd[0]["id"]' TEST00002
 info alone.pbp 'd[0]["id"]' TEST00002
 info . 'len(d) >= 4' True
-for each in psx.pbp:psx-game cut.iso:damaged half.iso:damaged cut.cso:damaged empty.iso:damaged noise.iso:damaged noise.cso:damaged noise.pbp:damaged noise.chd:damaged \
-    other.iso:not-psp no-program.iso:damaged text.txt:unsupported-image nothing:missing nothing-here.iso:missing; do
+for each in psx.pbp:psx-game psx.iso:psx-game cut.iso:damaged half.iso:damaged cut.cso:damaged empty.iso:damaged noise.iso:damaged noise.cso:damaged noise.pbp:damaged noise.chd:damaged \
+    other.iso:not-psp text.txt:unsupported-image nothing-here.iso:missing; do
     info "odd/${each%:*}" 'd["error"]["code"]' "${each#*:}"
 done
+info odd/nothing 'd' '[]'
+info alone.pbp 'd[0]["system"]' psp
 "$program" settings > "$work/options.json" 2> /dev/null; [ "$(json "$work/options.json" 'len(d) > 5')" = True ] && ok || bad "settings"
 "$program" controllers > "$work/controllers.json" 2> /dev/null; [ "$(json "$work/controllers.json" 'type(d).__name__')" = list ] && ok || bad "controllers"
 [ "$("$program" version 2> /dev/null | wc -l)" -ge 1 ] && ok || bad "version"
@@ -96,17 +98,24 @@ DATA=$work/starts/data play goes-on "$game" 0 <<< "30 press triangle
 120 shot @1.png
 130 quit"
 read -r _ green blue <<< "$(colour "$work/goes-on/1.png")"; [ "$green" -gt 45 ] && [ "$blue" -gt 240 ] && ok || bad "the save isn't carried on with: $green $blue"
+# one that was cut short is as it was before
+data=$work/starts/data; mkdir -p "$data/states/TEST00001/saving"
+cp -r "$work/starts/$saves" "$data/states/TEST00001/saving/"; echo x > "$work/starts/$saves/DATA.BIN"; rm "$work/starts/$saves/PARAM.SFO"
+DATA=$data play cut-short "$game" 0 <<< "30 press triangle
+120 shot @1.png
+130 quit"
+read -r _ _ blue <<< "$(colour "$work/cut-short/1.png")"; [ "$blue" -gt 240 ] && [ ! -e "$data/states/TEST00001/saving/TEST000010000" ] && ok || bad "a save that was cut short isn't put back"
 echo "$passed $failed" > "$work/plays.count"; } > "$work/plays.log" 2>&1 &
 
 has menu && { passed=0 failed=0
 # Presses are short, as the menu repeats one that is held
 play menu "$game" 0 --title "A Game" <<'S'
 50 menu
-70 press down 2
-80 press down 2
-90 press down 2
-100 press down 2
-110 press down 2
+70 press down 1
+80 press down 1
+90 press down 1
+100 press down 1
+110 press down 1
 120 press cross 2
 150 window @menu.png
 160 press circle 2
@@ -137,6 +146,7 @@ play crash "$game" 139 <<< "10 crash"; code crash crashed
 play psx "$work/games/odd/psx.pbp" 1 <<< "1 quit"; code psx psx-game
 play several "$work/games" 1 <<< "1 quit"; code several several-games
 play broken-game "$work/games/odd/cut.iso" 1 <<< "1 quit"; code broken-game damaged
+play no-program "$work/games/odd/no-program.iso" 1 <<< "1 quit"; code no-program core-failed
 play setting "$game" 1 --set resolution=99 <<< "1 quit"; code setting bad-setting
 play setting2 "$game" 1 --set nothing=1 <<< "1 quit"; code setting2 bad-setting
 play player "$game" 1 --player keyboard=9 <<< "1 quit"; code player bad-player
@@ -329,6 +339,17 @@ air 'for n in 1 2; do one "ends-$n" "$disc" <<< "$meets
 610 term" & p="$p $!"; done; wait $p; one waiting "$disc" <<< "30 press circle
 200 term"; one quiet "$disc" <<< "100 quit"' &
 one_by_one
+# one is stopped for longer than the others wait for it, and goes on
+air 'one stopped-1 "$disc" <<< "$meets
+2700 shot @2.png
+2710 quit" & p=$!
+    one stopped-2 "$disc" --title stopped-2 <<< "$meets
+1500 shot @2.png
+1510 report
+1511 quit" & p="$p $!"
+    until [ -e "$work/stopped-2/1.png" ] || ! kill -0 $!; do sleep 0.1; done
+    it=$(pgrep -nf "[t]itle stopped-2"); kill -STOP $it; sleep 20; kill -CONT $it; wait $p' &
+one_by_one
 # two copies started together on each of two computers: each pair keeps to itself
 if command -v xvfb-run > /dev/null; then
     # with `one` in it, as xvfb-run's shell doesn't pass functions on
@@ -353,6 +374,8 @@ sees leaves/2; said stays "others 0"; [ "$(grep -cx "others 1" "$work/stays/data
 said survives "others 0"
 grep -q "state 1: .*not" "$work/stays/data/log.txt" && ok || bad "stays: a state was loaded in a match"
 for name in three-1 three-2 three-3; do said $name "others 2"; done
+for name in stopped-1 stopped-2; do ended $name 0; sees $name/2; said $name "played, wrong bytes 0"; done
+[ "$(grep -cx "others 1" "$work/stopped-1/data/memstick/result.txt")" = 2 ] && ok || bad "stopped: it hasn't come back"
 without off "ad hoc: "; without quiet "ad hoc: port"
 if command -v xvfb-run > /dev/null; then
     for name in here-1 here-2 there-1 there-2; do ended pair-$name 0; sees pair-$name/1; said pair-$name "others 1"; grep -q "others 2" "$work/pair-$name/data/memstick/result.txt" && bad "pair-$name: with the other computer" || ok; done

@@ -4,8 +4,8 @@
 
 <p align="center"><i>PSP games for Pogue.</i></p>
 
-Runs PSP games for [Pogue](https://github.com/geoffwoollams/pogue). It is [PPSSPP](https://www.ppsspp.org) without its menus,
-settings window and online services. The game opens in a window of its own, with its own name, and the program ends when the game does.
+Runs PSP games for [Pogue](https://github.com/geoffwoollams/pogue), without a launcher or settings window. The game opens in a window of
+its own, with its own name, and the program ends when the game does.
 
 It is one program for 64-bit Linux (glibc 2.35 or later), on x86-64, or on ARM64 (experimental). It needs OpenGL 3.3, in software if
 need be, and nothing from a PSP.
@@ -16,24 +16,24 @@ need be, and nothing from a PSP.
 ppsspp-pogue launch "My Game.iso" --set stretch=on
 ```
 
-It plays `.iso`, `.cso`, `.chd` and `.pbp` files, and folders with an `EBOOT.PBP`. `ppsspp-pogue settings` lists all the settings.
+It plays `.iso`, `.cso`, `.chd` and `.pbp` files, and folders with an `EBOOT.PBP`. The other commands, the keys and the buttons are in
+[Using it without Pogue](https://github.com/geoffwoollams/ppsspp-pogue/wiki/Using-it-without-Pogue), and all the settings in
+[Settings](https://github.com/geoffwoollams/ppsspp-pogue/wiki/Settings).
 
-The left stick is the PSP's analogue stick. The menu (save and load state, volume, screenshot, quit) opens with View+B on a controller or
-Shift+Esc. F11 or Alt+Enter goes in and out of full screen.
+The menu (save and load state, volume, screenshot, quit) opens with View+B on a controller or Shift+Esc. F11 or Alt+Enter goes in and out
+of full screen.
 
-Saved games, states and `log.txt` live in `~/.local/share/ppsspp-pogue/`. Saved games are in `memstick/PSP/SAVEDATA` there, one folder
-each, as on a memory stick. Nothing is ever written beside a game.
+Games that play between several PSPs beside each other (ad hoc mode) play together by themselves, between copies on one computer, on a local
+network, or over a VPN such as Tailscale: choose the game's own ad hoc or wireless mode on each. A firewall has to let UDP ports 47710 to
+47717 through. More is in [Playing together](https://github.com/geoffwoollams/ppsspp-pogue/wiki/Playing-together).
 
-## Playing together
+Saves, states and `log.txt` live in `~/.local/share/ppsspp-pogue/`. Nothing is ever written beside a game. When something goes wrong, see
+[Troubleshooting](https://github.com/geoffwoollams/ppsspp-pogue/wiki/Troubleshooting).
 
-Games that play between several PSPs beside each other (ad hoc mode) work between computers on a local network or over a VPN such as
-Tailscale, and between several copies on one computer. There is nothing to set up: start the same game on all of them, with the same version of
-ppsspp-pogue, and choose the game's ad hoc or wireless mode. They find each other. One that isn't found, as over a VPN that doesn't
-say who is on it, can be named with `--set lan_peers=ADDRESS`. A firewall has to let UDP ports 47710 to 47717 through.
+## Thanks and licences
 
-Playing over the internet (infrastructure mode) isn't supported.
-
-## Licences
+ppsspp-pogue is built on [PPSSPP](https://www.ppsspp.org), by Henrik Rydgård and the PPSSPP project, which does the work of being the
+console.
 
 ppsspp-pogue's own work is under the GNU General Public License 3.0 or later ([LICENSE](LICENSE)). PPSSPP is under version 2.0 or later,
 and the program as a whole under version 3.0. A release has the licences of everything in it in `THIRD-PARTY`, and all the source beside it.

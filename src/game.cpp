@@ -246,6 +246,8 @@ void ChooseVsync()
 void MeasurePace()
 {
   const uint64_t now = SDL_GetTicksNS();
+  // The program was stopped for a while, or the computer slept
+  if (r.last_frame && now - r.last_frame > SECOND) r.slow_since = now;
   if (r.last_frame) r.longest = std::max(r.longest, now - r.last_frame);
   r.last_frame = now;
   double console, game;

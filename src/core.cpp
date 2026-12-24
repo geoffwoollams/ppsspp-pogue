@@ -75,6 +75,10 @@ const Language LANGUAGES[] = {
   {"ru", "ru_RU", PSP_SYSTEMPARAM_LANGUAGE_RUSSIAN},  {"ko", "ko_KR", PSP_SYSTEMPARAM_LANGUAGE_KOREAN},
   {"zh-TW", "zh_TW", PSP_SYSTEMPARAM_LANGUAGE_CHINESE_TRADITIONAL},
   {"zh-CN", "zh_CN", PSP_SYSTEMPARAM_LANGUAGE_CHINESE_SIMPLIFIED},
+  // The console has none of these: only its own windows are in them, and games are in the nearest
+  {"pt-BR", "pt_BR", PSP_SYSTEMPARAM_LANGUAGE_PORTUGUESE}, {"pl", "pl_PL", PSP_SYSTEMPARAM_LANGUAGE_ENGLISH},
+  {"uk", "uk_UA", PSP_SYSTEMPARAM_LANGUAGE_ENGLISH},  {"tr", "tr_TR", PSP_SYSTEMPARAM_LANGUAGE_ENGLISH},
+  {"mi", "mi_NZ", PSP_SYSTEMPARAM_LANGUAGE_ENGLISH},
 };
 
 const Language& ChooseLanguage()
@@ -92,7 +96,7 @@ const Language& ChooseLanguage()
     std::replace(wanted.begin(), wanted.end(), '_', '-');
     wanted = wanted.substr(0, wanted.find_first_of(".@"));
     if (wanted.compare(0, 2, "zh") == 0) wanted = wanted == "zh-TW" || wanted == "zh-HK" || wanted == "zh-Hant" ? "zh-TW" : "zh-CN";
-    else wanted = wanted.substr(0, 2);
+    else if (wanted != "pt-BR") wanted = wanted.substr(0, wanted.find('-'));
   }
   for (const Language& each : LANGUAGES)
     if (wanted == each.name) return each;
@@ -127,7 +131,15 @@ std::string Address()
   return text;
 }
 
-const DisplayLayoutConfig& Layout() { return g_Config.GetDisplayLayoutConfig(DeviceOrientation::Landscape); }
+const DisplayLayoutConfig& Layout()
+{
+  // A line that the window has too much for the console's shape isn't left black
+  static DisplayLayoutConfig layout;
+  layout = g_Config.GetDisplayLayoutConfig(DeviceOrientation::Landscape);
+  const float width = float(s_area.width), height = float(s_area.height);
+  if (std::abs(height - width * 272 / 480) < 1.5f || std::abs(width - height * 480 / 272) < 1.5f) layout.bDisplayStretch = true;
+  return layout;
+}
 
 void UpdateSize()
 {

@@ -35,7 +35,7 @@ def pbp(*parts):
     return b"\0PBP" + struct.pack("<I8I", 0x10000, *offsets) + b"".join(parts)
 
 
-def iso(files):
+def iso(files, system=b"PSP GAME"):
     """An ISO 9660 image of a dictionary of names, with dictionaries for folders"""
     both = lambda n: struct.pack("<I", n) + struct.pack(">I", n)
     short = lambda n: struct.pack("<H", n) + struct.pack(">H", n)
@@ -74,7 +74,7 @@ def iso(files):
             if not isinstance(what, dict):
                 start = where[id(folder), name] * SECTOR
                 image[start:start + len(what)] = what
-    volume = b"\1CD001\1\0" + b"PSP GAME".ljust(32) + b"TEST".ljust(32) + bytes(8) + both(after) + bytes(32) + short(1) + short(1) + short(SECTOR) + both(10)
+    volume = b"\1CD001\1\0" + system.ljust(32) + b"TEST".ljust(32) + bytes(8) + both(after) + bytes(32) + short(1) + short(1) + short(SECTOR) + both(10)
     volume += struct.pack("<II", 18, 0) + struct.pack(">II", 19, 0) + record(b"\0", 20, SECTOR, 2)
     image[16 * SECTOR:16 * SECTOR + len(volume)] = volume
     image[17 * SECTOR:17 * SECTOR + 7] = b"\xffCD001\1"
@@ -113,14 +113,15 @@ put("homebrew/EBOOT.PBP", pbp(home, icon, b"", b"", back, b"", elf, b""))
 put("alone.pbp", pbp(home, icon, b"", b"", back, b"", elf, b""))
 put("odd/psx.pbp", pbp(sfo(CATEGORY="ME", DISC_ID="SLES99901", TITLE="Another Console"), icon, b"", b"", b"", b"", b"~PSP" + bytes(400), b"PSISOIMG0000" + bytes(70000)))
 put("odd/cut.iso", disc[:17 * SECTOR])
-put("odd/half.iso", disc[:len(disc) // 2])
+put("odd/half.iso", disc[:30 * SECTOR])
 put("odd/cut.cso", cso(disc)[:3000])
 put("odd/empty.iso", b"")
 put("odd/noise.iso", bytes((i * i * 7 + i // 256) % 256 for i in range(200000)))
 put("odd/noise.cso", b"CISO" + bytes((i * 31) % 256 for i in range(9000)))
 put("odd/noise.pbp", b"\0PBP" + bytes((i * 31) % 256 for i in range(9000)))
 put("odd/noise.chd", b"MComprHD" + bytes((i * 31) % 256 for i in range(9000)))
-put("odd/other.iso", iso({"SYSTEM.CNF": b"BOOT2 = cdrom0:\\TEST_000.00;1\r\n"}))
+put("odd/other.iso", iso({"SYSTEM.CNF": b"BOOT2 = cdrom0:\\TEST_000.00;1\r\n"}, b"PLAYSTATION"))
+put("odd/psx.iso", iso({"SYSTEM.CNF": b"BOOT = cdrom:\\TEST_000.00;1\r\n"}, b"PLAYSTATION"))
 put("odd/no-program.iso", iso({"PSP_GAME": {"PARAM.SFO": param, "SYSDIR": {"EBOOT.BIN": b"nothing"}}}))
 put("odd/text.txt", b"not a game")
 (out / "odd/nothing").mkdir(exist_ok=True)

@@ -188,6 +188,7 @@ uint16_t s_packet;
 Mac s_mac{};
 std::unique_ptr<Session> s_session;
 std::map<uint64_t, Peer> s_peers; // our own number is one of them, for a game that calls itself
+std::map<uint64_t, uint64_t> s_left; // those that said goodbye, and when: a number is never used again
 std::map<int, Pdp*> s_pdp;
 std::map<int, Listener*> s_listeners;
 std::map<uint32_t, ConnectionP> s_connections;
@@ -378,8 +379,10 @@ void GotHello(uint64_t from, bool for_me, const Address& at, Reader& in)
     if (it == s_peers.end() || !for_me) return;
     Log("ad hoc: %s is gone", Text(it->second.mac).c_str());
     Forget(from);
+    if (s_left.size() < 256) s_left[from] = now;
     return;
   }
+  if (s_left.count(from)) return; // sent before the goodbye, and overtaken by it
   // (One that has left the console's network menu says no game; it stays for the connections it still has)
   if (product != s_session->product && !(product == Product{} && it != s_peers.end())) return;
   bool is_new = false;
@@ -753,6 +756,7 @@ void Tick()
     }
     if (now - peer.told >= (peer.knows == s_state ? HELLO_EVERY : AGAIN)) Tell(number, peer);
   }
+  std::erase_if(s_left, [&](const auto& each) { return now - each.second > GONE; });
   Settle();
   AnswerScan();
   for (auto it = s_connections.begin(); it != s_connections.end();)
@@ -825,6 +829,7 @@ void CloseIfUnused(bool always = false)
   for (auto& [id, connection] : s_connections) Kill(*connection);
   s_connections.clear();
   s_peers.clear();
+  s_left.clear();
   Log("ad hoc: port closed");
 }
 

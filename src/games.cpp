@@ -106,10 +106,19 @@ bool DescribeDisc(FileLoader* file, Game* game, Problem* problem)
   // The program is all there, and so is the end of what is packed
   uint8_t block[2048];
   bool whole = blocks->GetNumBlocks() > 0 && blocks->ReadBlock(int(blocks->GetNumBlocks() - 1), block);
+  // PPSSPP leaves out a file that is past the end, and shortens one that goes over it
+  uint8_t about_disc[2048];
+  uint32_t should_be = 0;
+  if (blocks->ReadBlock(16, about_disc)) std::memcpy(&should_be, about_disc + 80, 4);
+  const uint64_t end = uint64_t(blocks->GetNumBlocks()) * 2048;
+  bool program = false;
   for (const char* name : {"/PSP_GAME/SYSDIR/EBOOT.BIN", "/PSP_GAME/SYSDIR/BOOT.BIN"})
-    if (const PSPFileInfo program = disc.GetFileInfo(name); program.exists && program.size > 0)
-      whole = whole && program.startSector + (program.size - 1) / 2048 < blocks->GetNumBlocks();
-  if (!whole)
+    if (const PSPFileInfo file = disc.GetFileInfo(name); file.exists && file.size > 0)
+    {
+      whole = whole && !(should_be > blocks->GetNumBlocks() && uint64_t(file.startSector) * 2048 + uint64_t(file.size) >= end);
+      program = true;
+    }
+  if (!whole || !program)
   {
     *problem = {"damaged", damaged};
     return false;
@@ -139,6 +148,18 @@ bool DescribePbp(FileLoader* file, Game* game, Problem* problem)
   return Describe(sfo, game);
 }
 
+// PPSSPP goes by the size, and there are small ones
+bool IsPs2(FileLoader* file)
+{
+  std::string error;
+  std::shared_ptr<BlockDevice> blocks(ConstructBlockDevice(file, &error));
+  if (!blocks) return false;
+  SequentialHandleAllocator handles;
+  ISOFileSystem disc(&handles, blocks);
+  const std::vector<uint8_t> text = ReadFrom(disc, "/SYSTEM.CNF", 1 << 16);
+  return std::string(text.begin(), text.end()).find("BOOT2") != std::string::npos;
+}
+
 bool Look(const fs::path& path, Game* game, Problem* problem)
 {
   std::string error;
@@ -158,7 +179,10 @@ bool Look(const fs::path& path, Game* game, Problem* problem)
       else good = DescribePbp(file.get(), game, problem);
       break;
     case IdentifiedFileType::PSP_PS1_PBP:
-    case IdentifiedFileType::PSX_ISO: *problem = {"psx-game", "it is a PlayStation 1 game: " + path.string()}; break;
+    case IdentifiedFileType::PSX_ISO:
+      *problem = IsPs2(file.get()) ? Problem{"not-psp", "it is a game for a later PlayStation: " + path.string()}
+                                   : Problem{"psx-game", "it is a PlayStation 1 game: " + path.string()};
+      break;
     case IdentifiedFileType::PS2_ISO:
     case IdentifiedFileType::PS3_ISO: *problem = {"not-psp", "it is a game for a later PlayStation: " + path.string()}; break;
     case IdentifiedFileType::PSP_UMD_VIDEO_ISO: *problem = {"not-psp", "it is a film, not a game: " + path.string()}; break;
@@ -354,8 +378,10 @@ int PrintGames(const std::string& path, const std::string& icons)
 {
   Problem problem;
   const std::vector<Game> games = FindGames(path, &problem);
-  if (games.empty()) return Fail(problem.code.c_str(), problem.message);
   std::error_code error;
+  // A folder with none of ours in it is nothing wrong
+  const bool folder = fs::is_directory(path, error) && !IsGameFolder(path);
+  if (games.empty() && !folder) return Fail(problem.code.c_str(), problem.message);
   if (!icons.empty())
   {
     fs::create_directories(icons, error);
@@ -365,7 +391,7 @@ int PrintGames(const std::string& path, const std::string& icons)
   json.Open('[');
   for (const Game& game : games)
   {
-    json.Open('{').Key("path").Text(game.path.string()).Key("name").Text(game.name).Key("id").Text(game.id);
+    json.Open('{').Key("system").Text("psp").Key("path").Text(game.path.string()).Key("name").Text(game.name).Key("id").Text(game.id);
     json.Key("region").Text(game.region).Key("version").Text(game.version);
     for (const auto& [name, picture] : {std::pair("icon", &game.icon), std::pair("background", &game.background)})
     {
