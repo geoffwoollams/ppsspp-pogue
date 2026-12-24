@@ -24,4 +24,4 @@ ulimit -c 0
 # and it can't lock a program in
 export PPSSPP_POGUE_TWIN_OPEN=1
 program=$PWD/dist/aarch64/ppsspp-pogue
-WORK=tests-aarch64 PPSSPP_POGUE=$program SLOWER=${SLOWER:-100} exec tests/run.sh "$@"
+WORK=${WORK:-tests-aarch64} PPSSPP_POGUE=$program SLOWER=${SLOWER:-100} exec tests/run.sh "$@"
