@@ -7,7 +7,7 @@
 Runs PSP games for [Pogue](https://github.com/geoffwoollams/pogue), without a launcher or settings window. The game opens in a window of
 its own, with its own name, and the program ends when the game does.
 
-It is one program for 64-bit Linux (glibc 2.35 or later), on x86-64, or on ARM64 (experimental). It needs OpenGL 3.3, in software if
+It is one program for 64-bit Linux (glibc 2.35 or later) on x86-64. It needs OpenGL 3.3, in software if
 need be, and nothing from a PSP.
 
 ## Using it

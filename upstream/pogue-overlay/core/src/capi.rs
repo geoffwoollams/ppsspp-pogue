@@ -184,6 +184,8 @@ pub unsafe extern "C" fn pogue_overlay_new(given: *const PogueOverlaySettings) -
                 gamertag: text(s.gamertag).unwrap_or_default(),
                 gamerpic: path(s.gamerpic),
                 font: path(s.font),
+                // (the player's time isn't the host's to say)
+                time_left: variable("POGUE_OVERLAY_TIME_LEFT").filter(|v| !v.is_empty()).map(PathBuf::from),
                 colour: s.color & 0xffffff,
                 menu: s.menu,
                 bar: s.bar,

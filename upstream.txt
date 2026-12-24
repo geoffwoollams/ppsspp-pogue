@@ -110,7 +110,7 @@ SDL3 https://github.com/libsdl-org/SDL.git 147a8ee32dbf9ac02f3794964490687b6bbda
     /test/
     /src/hidapi/documentation/
     /src/hidapi/testgui/
-pogue-overlay https://github.com/geoffwoollams/pogue-overlay.git 2c1f1b67bf8a076c742dbbb9edf3572282ba9d56
+pogue-overlay https://github.com/geoffwoollams/pogue-overlay.git 2240568775fd846048b4ee873a9d3128fc6dd491
     # not built
     /demo/
     /docker/
@@ -119,3 +119,5 @@ pogue-overlay https://github.com/geoffwoollams/pogue-overlay.git 2c1f1b67bf8a076
     /tests/
 # The crates pogue-overlay's core/Cargo.lock names, as cargo vendor writes them. Each has its licence with it
 crates https://crates.io pogue-overlay/core/Cargo.lock
+    # only for its own tests
+    /zlib-rs-*/src/deflate/test-data/paper-100k.pdf

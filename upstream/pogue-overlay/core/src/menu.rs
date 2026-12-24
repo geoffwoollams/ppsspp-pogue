@@ -99,6 +99,8 @@ pub struct State {
     pub battery: Option<(u32, bool)>,
     pub time: Option<String>,
     pub gamertag: String,
+    /// The minutes the player has left, where somebody gives them.
+    pub minutes: Option<u64>,
     pub colour: u32,
     pub pad_style: PadStyle,
 }
@@ -568,7 +570,7 @@ fn status(page: Page, note: Option<Note>, state: &State, catalogue: &Catalogue) 
     }
 }
 
-/// Top left: the time, the battery (green while charging, red when low), and the player.
+/// Top left: the time, how long the player has left, the battery (green while charging, red when low), and the player.
 fn draw_status(canvas: &mut Canvas, l: &Layout, state: &State, pictures: &Pictures, catalogue: &Catalogue, fonts: &mut Fonts, time: &str) {
     let s = l.s;
     let cy = l.unit(38.0) as f32 + l.unit(34.0) as f32 / 2.0;
@@ -577,6 +579,12 @@ fn draw_status(canvas: &mut Canvas, l: &Layout, state: &State, pictures: &Pictur
     fonts.draw(canvas, &line, x, cy, Align::Left, Style { size: 24.0 * s, bold: true, rgb: WHITE, alpha: 0.95 });
     x += line.width + 22.0 * s;
     let small = |alpha| Style { size: 17.0 * s, bold: false, rgb: WHITE, alpha };
+    if let Some(minutes) = state.minutes {
+        let rgb = if minutes <= 5 { 0xffb340 } else { WHITE };
+        let line = fonts.fit(&catalogue.with("{minutes} min left", "minutes", minutes), 19.0 * s, true, l.edge(cy) - 34.0 * s - x, false);
+        fonts.draw(canvas, &line, x, cy, Align::Left, Style { size: 19.0 * s, bold: true, rgb, alpha: 0.95 });
+        x += line.width + 22.0 * s;
+    }
     if let Some((percent, charging)) = state.battery {
         let (width, height, t) = (l.unit(30.0), l.unit(15.0), l.unit(2.0).max(1));
         let (bx, by) = (x as i32, cy as i32 - height / 2);
@@ -598,8 +606,9 @@ fn draw_status(canvas: &mut Canvas, l: &Layout, state: &State, pictures: &Pictur
         fonts.draw(canvas, &text, after, cy, Align::Left, small(0.8));
         x = after + text.width.max(38.0 * s) + 22.0 * s;
     }
-    if !state.gamertag.is_empty() && fonts.can_draw(&state.gamertag) {
-        let size = l.unit(26.0);
+    // (nothing of the player where the rest left no room)
+    let size = l.unit(26.0);
+    if !state.gamertag.is_empty() && fonts.can_draw(&state.gamertag) && (x + size as f32) < l.edge(cy) - 34.0 * s {
         if let Some(picture) = &pictures.gamer {
             canvas.picture(picture, x as i32, cy as i32 - picture.height / 2);
         } else {

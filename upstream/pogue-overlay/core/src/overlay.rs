@@ -242,6 +242,7 @@ impl Overlay {
                 battery: None,
                 time: None,
                 gamertag: settings.gamertag.clone(),
+                minutes: None,
                 colour: settings.colour,
                 pad_style: PadStyle::Xbox,
             },
@@ -1147,6 +1148,11 @@ impl Overlay {
             self.time_shown = time;
             self.redraw();
         }
+        let minutes = self.settings.time_left.as_ref().and_then(|f| crate::clock::minutes_left(f));
+        if minutes != self.state.minutes {
+            self.state.minutes = minutes;
+            self.redraw();
+        }
     }
 
     /// Moves everything on to `now`, in milliseconds of any clock that never goes back.
@@ -1349,6 +1355,22 @@ mod tests {
 
     fn host() -> Host {
         host_with(|_| {})
+    }
+
+    #[test]
+    fn the_menu_shows_the_time_that_is_left() {
+        let f = std::env::temp_dir().join(format!("pogue-overlay-menu-left-{}", std::process::id()));
+        let mut h = host_with(|s| s.time_left = Some(f.clone()));
+        h.o.open();
+        h.run(1500);
+        assert_eq!(h.o.state.minutes, None);
+        // (more time is given while it is open)
+        std::fs::write(&f, "1").unwrap();
+        h.run(1500);
+        assert_eq!(h.o.state.minutes, Some(0));
+        std::fs::remove_file(&f).unwrap();
+        h.run(1500);
+        assert_eq!(h.o.state.minutes, None);
     }
 
     impl Host {

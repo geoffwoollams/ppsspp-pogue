@@ -49,7 +49,17 @@ while read -r name url commit; do
         crates)
             image=$(docker build -q docker)
             docker run --rm --init -u "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/tmp/cargo -v "$PWD/upstream:/upstream:ro" -v "$work:/work" \
-                "$image" /opt/cargo/bin/cargo vendor -q --locked --versioned-dirs --manifest-path "/upstream/${commit%.lock}.toml" /work/new > /dev/null < /dev/null ;;
+                "$image" /opt/cargo/bin/cargo vendor -q --locked --versioned-dirs --manifest-path "/upstream/${commit%.lock}.toml" /work/new > /dev/null < /dev/null
+            # (cargo wants every file its list names)
+            while read -r pattern; do
+                [[ $pattern == /* ]] || continue
+                for f in "$work/new"$pattern; do
+                    [ -f "$f" ] || { echo "no crate has $pattern" >&2; exit 1; }
+                    f=${f#"$work/new/"}
+                    sed -i -E "s|\"${f#*/}\":\"[0-9a-f]+\",?||; s|,\}|}|" "$work/new/${f%%/*}/.cargo-checksum.json"
+                    rm "${work:?}/new/$f"; echo "$f" >> "$work/out"
+                done
+            done < <(left_out crates) ;;
         *)
             git init -q --bare "$work/git"
             # the files as they are in the commit, whatever attributes they or this computer have

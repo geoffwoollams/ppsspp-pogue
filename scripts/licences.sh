@@ -13,6 +13,7 @@ show() {
     printf '\n======== %s\n\n%s\n' "$1" "$text"
 }
 comment() { awk '/\/\*/ {on = 1} on {print} /\*\// {if (on) exit}' "$1"; } # a file's first comment
+around() { awk -v what="$2" '/\/\*/ {text = ""; on = 1} on {text = text $0 "\n"} /\*\// {if (on && text ~ what) {printf "%s", text; exit} on = 0}' "$1"; } # the comment with it
 # (one container for all that is asked of it)
 work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
@@ -28,16 +29,23 @@ https://github.com/hrydgard/ppsspp, under the GNU General Public License, versio
 show "PPSSPP: LICENSE.TXT" < upstream/ppsspp/LICENSE.TXT
 comment $ext/libkirk/kirk_engine.h | show "libkirk: kirk_engine.h (GNU General Public License, version 3 or later: LICENSE)"
 { comment <(sed 1d $ext/libkirk/AES.c); head -4 $ext/libkirk/ec.c; } | show "libkirk: AES.c, ec.c, bn.c"
+sed '/^\/\* h files/,$d' $ext/libkirk/SHA1.c | show "libkirk: SHA1.c"
+{ comment upstream/ppsspp/Common/Crypto/md5.cpp; comment upstream/ppsspp/Common/Crypto/sha256.cpp; } | show "XySSL and PolarSSL: md5.cpp, sha1.cpp, sha256.cpp"
 grep '^// \*' $ext/xbrz/xbrz.h | show "xBRZ: xbrz.h (GNU General Public License, version 3: LICENSE)"
 show "FFmpeg, and at3_standalone, which is taken from it: LICENSE.md" < $ext/ffmpeg/LICENSE.md
 show "FFmpeg: COPYING.LGPLv2.1" < $ext/ffmpeg/COPYING.LGPLv2.1
+comment $ext/ffmpeg/libavutil/fixed_dsp.h | show "MIPS Technologies, in FFmpeg: fixed_dsp.h"
+around $ext/ffmpeg/libavutil/libm.h "Permission is hereby" | show "Boost, in FFmpeg: libm.h"
 { sed -n '1,/^#pragma once/p' $ext/basis_universal/basisu_transcoder.h | grep '^//'; cat "$work/apache"; } | show "Basis Universal: basisu_transcoder.h, and the Apache License 2.0"
 show "cpu_features: LICENSE" < $ext/cpu_features/LICENSE
 show "CityHash: COPYING" < $ext/cityhash/COPYING
 show "gason: LICENSE" < $ext/gason/LICENSE
-comment $ext/glew/glew.c | show "GLEW: glew.c"
+sed '/^#ifndef __glew_h__/,$d' $ext/glew/GL/glew.h | show "GLEW, with parts of Mesa and Khronos: glew.h"
 { head -3 $ext/jpge/jpge.h; head -3 $ext/jpge/jpgd.h; } | show "jpge, jpgd: jpge.h, jpgd.h"
+sed '/^#ifdef/,$d' $ext/jpge/jpgd_idct.h | show "Intel's part of jpgd: jpgd_idct.h"
 show "libchdr: LICENSE.txt" < $ext/libchdr/LICENSE.txt
+comment $ext/libchdr/include/libchdr/chd.h | show "MAME, in libchdr: chd.h"
+sed -n '/^This software is available as a choice/,$p' $ext/libchdr/include/dr_libs/dr_flac.h | show "dr_flac, in libchdr: dr_flac.h"
 show "lzma: LICENSE" < $ext/libchdr/deps/lzma-26.02/LICENSE
 head -2 $ext/lzma-sdk/7zTypes.h | show "LZMA SDK: 7zTypes.h"
 show "libdeflate: COPYING" < $ext/libdeflate/COPYING
@@ -50,17 +58,9 @@ show "udis86: LICENSE" < $ext/udis86/LICENSE
 comment $ext/xxhash.c | show "xxHash: xxhash.c"
 show "zlib: LICENSE" < $ext/zlib/LICENSE
 show "zstd: LICENSE" < $ext/zstd/LICENSE
+comment $ext/zstd/lib/dictBuilder/divsufsort.c | show "libdivsufsort, in zstd: divsufsort.c"
 show "The Noto fonts: OFL.txt" < src/assets/font/OFL.txt
-sdl=upstream/SDL3
-show "SDL3: LICENSE.txt" < $sdl/LICENSE.txt
-show "yuv2rgb, in SDL3: LICENSE" < $sdl/src/video/yuv2rgb/LICENSE
-comment $sdl/src/events/imKStoUCS.c | show "imKStoUCS, in SDL3: imKStoUCS.c"
-comment $sdl/src/libm/e_atan2.c | show "the mathematics of uClibc, in SDL3: src/libm"
-{ cat $sdl/src/hidapi/LICENSE.txt; echo; cat $sdl/src/hidapi/LICENSE-bsd.txt; } | show "HIDAPI, in SDL3, here under the second of these: LICENSE.txt, LICENSE-bsd.txt"
-comment $sdl/src/video/x11/edid-parse.c | show "the reader of displays' data, in SDL3: edid-parse.c"
-comment $sdl/src/video/x11/xsettings-client.c | show "the reader of X settings, in SDL3: xsettings-client.c"
-comment $sdl/src/joystick/controller_type.c | show "the list of controllers, in SDL3: controller_type.c"
-for each in $sdl/wayland-protocols/*.xml; do echo "$(basename "$each"):"; sed -n '/<copyright>/,/<\/copyright>/p' "$each"; done | sed 's/<[^>]*>//g' | show "the Wayland protocols, in SDL3"
+scripts/sdl-licences.sh upstream/SDL3
 show "pogue-overlay: THIRD-PARTY.md" < upstream/pogue-overlay/THIRD-PARTY.md
 show "pogue-overlay: COPYING.LIB" < upstream/pogue-overlay/COPYING.LIB
 show "pogue-overlay: NOTICE" < upstream/pogue-overlay/NOTICE

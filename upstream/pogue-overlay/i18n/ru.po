@@ -150,3 +150,7 @@ msgstr "Громкость: {percent} %"
 #. After the game's name, on the page Volume opens
 msgid "Volume: muted"
 msgstr "Громкость: без звука"
+
+#. At the top of the menu, after the time: how long the player may still play. As short as it can be
+msgid "{minutes} min left"
+msgstr "Осталось {minutes} мин"
