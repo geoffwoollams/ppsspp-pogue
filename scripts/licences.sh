@@ -31,6 +31,9 @@ comment $ext/libkirk/kirk_engine.h | show "libkirk: kirk_engine.h (GNU General P
 { comment <(sed 1d $ext/libkirk/AES.c); head -4 $ext/libkirk/ec.c; } | show "libkirk: AES.c, ec.c, bn.c"
 sed '/^\/\* h files/,$d' $ext/libkirk/SHA1.c | show "libkirk: SHA1.c"
 { comment upstream/ppsspp/Common/Crypto/md5.cpp; comment upstream/ppsspp/Common/Crypto/sha256.cpp; } | show "XySSL and PolarSSL: md5.cpp, sha1.cpp, sha256.cpp"
+for each in client/postoffice_client.h adhocctl/client/adhocctl.h; do sed '/^$/,$d' src/left-out/ext/aemu_postoffice/$each; done | show "aemu_postoffice (GNU General Public License, version 3 only: LICENSE)"
+sed '/^$/,$d' src/left-out/Core/RetroAchievements.h | show "RetroAchievements.h (GNU General Public License, version 3 only: LICENSE)"
+comment src/left-out/ext/armips/Core/Assembler.h | show "armips: Assembler.h"
 grep '^// \*' $ext/xbrz/xbrz.h | show "xBRZ: xbrz.h (GNU General Public License, version 3: LICENSE)"
 show "FFmpeg, and at3_standalone, which is taken from it: LICENSE.md" < $ext/ffmpeg/LICENSE.md
 show "FFmpeg: COPYING.LGPLv2.1" < $ext/ffmpeg/COPYING.LGPLv2.1
@@ -62,6 +65,7 @@ comment $ext/zstd/lib/dictBuilder/divsufsort.c | show "libdivsufsort, in zstd: d
 show "The Noto fonts: OFL.txt" < src/assets/font/OFL.txt
 scripts/sdl-licences.sh upstream/SDL3
 show "pogue-overlay: THIRD-PARTY.md" < upstream/pogue-overlay/THIRD-PARTY.md
+show "pogue-overlay's fonts: OFL.txt" < upstream/pogue-overlay/core/fonts/OFL.txt
 show "pogue-overlay: COPYING.LIB" < upstream/pogue-overlay/COPYING.LIB
 show "pogue-overlay: NOTICE" < upstream/pogue-overlay/NOTICE
 show "libstdc++: copyright" < "$work/libstdc++"

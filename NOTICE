@@ -2,13 +2,28 @@ ppsspp-pogue
 Copyright (C) 2026 Geoff Woollams
 https://github.com/geoffwoollams/ppsspp-pogue
 
-Geoff Woollams's own work in ppsspp-pogue (src/ but for the fonts in it, scripts/, tests/, docker/, .github/ and
-the changes in patches/) is licensed under the GNU General Public License, version 3 or (at your option) any later
+Geoff Woollams's own work in ppsspp-pogue (src/, scripts/, tests/, docker/, .github/ and the changes in patches/,
+but for what is named below as others') is licensed under the GNU General Public License, version 3 or (at your option) any later
 version (LICENSE).
 
 ppsspp-pogue is built around PPSSPP (https://www.ppsspp.org), which is under the GNU General Public License,
 version 2 or (at your option) any later version, without the term below. PPSSPP and the libraries keep their own
-licences and notices. The fonts in src/assets/font/ are under the SIL Open Font License (src/assets/font/OFL.txt).
+licences and notices.
+
+In src/ these are others', and the term below isn't for them:
+  - src/assets/font/: the fonts, under the SIL Open Font License (src/assets/font/OFL.txt).
+  - src/assets/lang/mi_NZ.ini: the names of the texts, before each "=", are PPSSPP's, under the GNU General Public License,
+    version 2 or (at your option) any later version. The Māori texts are ppsspp-pogue's own work.
+  - src/left-out/ext/aemu_postoffice/client/postoffice_client.h and src/left-out/ext/aemu_postoffice/adhocctl/client/adhocctl.h:
+    they follow the files of these names in aemu_postoffice, by Katharine Chui (Kethen), https://github.com/Kethen/aemu_postoffice,
+    under the GNU General Public License, version 3 only.
+  - src/left-out/Core/RetroAchievements.h: it follows PPSSPP's, Copyright 2019-2022 Connor McLaughlin, here under the GNU General
+    Public License, version 3 only.
+  - src/left-out/ext/armips/Core/Assembler.h: it follows armips, Copyright (c) 2009-2020 Kingcom, https://github.com/Kingcom/armips,
+    under the MIT License (in the file).
+  - src/left-out/Core/LuaContext.h, Core/Util/PortManager.h, Core/Debugger/WebSocket.h, GPU/Vulkan/DrawEngineVulkan.h and
+    Common/GPU/Vulkan/VulkanLoader.h in the same folder: they follow PPSSPP's, under the GNU General Public License, version 2 or
+    (at your option) any later version.
 
 Additional term (section 7(b) of the GNU General Public License version 3, which also applies to the GNU Lesser
 General Public License version 3 through its section 1): the following attribution must be preserved in every

@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Follows adhocctl/client/adhocctl.h of aemu_postoffice, by Katharine Chui (Kethen): https://github.com/Kethen/aemu_postoffice, branch ppsspp.
+// Shortened and changed for ppsspp-pogue.
+
 // Finding other consoles and the groups they are in, as PPSSPP's ad hoc code calls it. mesh.cpp has it, without a server.
 #pragma once
 

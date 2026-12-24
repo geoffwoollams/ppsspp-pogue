@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Follows client/postoffice_client.h of aemu_postoffice, by Katharine Chui (Kethen): https://github.com/Kethen/aemu_postoffice, branch ppsspp.
+// Shortened and changed for ppsspp-pogue.
+
 // The console's ad hoc sockets, as PPSSPP's relay transport calls them. mesh.cpp has them: there is no relay, and what is
 // sent goes straight to the other console. MAC addresses are 6 bytes.
 #pragma once

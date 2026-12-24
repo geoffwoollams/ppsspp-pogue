@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2019-2022 Connor McLaughlin <stenzek@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-only
+// Follows Core/RetroAchievements.h of PPSSPP, which may be used under this licence among others. Shortened and changed for ppsspp-pogue.
+
 // Stands in for a part of PPSSPP that this program is built without.
 #pragma once
 
