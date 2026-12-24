@@ -20,11 +20,30 @@
 #include <cstring>
 #include <thread>
 
+// SDL's own pointer to the function in libdecor, which draws the window's frame where the desktop doesn't. Null without libdecor
+extern "C" int (*WAYLAND_libdecor_dispatch)(struct libdecor*, int timeout);
+
 namespace pogue::video {
 
 std::mutex overlay_lock;
 
 namespace {
+
+int (*s_libdecor_dispatch)(struct libdecor*, int);
+
+// SDL waits here for the window's first event without a time limit. When SDL's thread for the pointer has read that event already,
+// libdecor handles it and then waits for another, which doesn't come. SDL looks again each time this returns
+int DispatchLibdecor(struct libdecor* context, int timeout)
+{
+  return s_libdecor_dispatch(context, timeout < 0 ? 50 : timeout);
+}
+
+void LimitLibdecor()
+{
+  if (!WAYLAND_libdecor_dispatch || WAYLAND_libdecor_dispatch == DispatchLibdecor) return;
+  s_libdecor_dispatch = WAYLAND_libdecor_dispatch;
+  WAYLAND_libdecor_dispatch = DispatchLibdecor;
+}
 
 SDL_Window* s_window;
 std::string s_card;
@@ -283,6 +302,7 @@ SDL_GLContext s_context;
 
 bool Open(const std::string& title, bool windowed, SDL_WindowFlags flags)
 {
+  LimitLibdecor();
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
   // Two thirds of the display, where 720 lines are too few or too many

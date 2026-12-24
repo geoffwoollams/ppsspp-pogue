@@ -256,6 +256,17 @@ else
     read -r passed failed <<< "$(tail -n 1 "$work/part/said")"
     [[ $passed$failed =~ ^[0-9]+$ ]] || passed=0 failed=1
 fi
+# where libdecor draws the window's frame, and another thread has read the window's first event before it looks
+lavapipe=$(ls /usr/share/vulkan/icd.d/lvp*.json 2> /dev/null | head -1)
+if ! command -v gamescope > /dev/null || [ -z "$lavapipe" ]; then echo "no gamescope here: a late event isn't tested"
+elif ! cc -shared -fPIC tests/late.c -o "$work/late.so" -ldl; then bad "tests/late.c doesn't compile"
+else
+    mkdir "$work/late"; echo "60 quit" > "$work/late/script"
+    env VK_DRIVER_FILES="$lavapipe" SDL_AUDIO_DRIVER=dummy HOME="$work/late" PPSSPP_POGUE_DATA="$work/late/data" PPSSPP_POGUE_SCRIPT="$work/late/script" LATE_FILE="$work/late/late" \
+        timeout -k 5 $((60 * slower)) tests/hidden-desktop.sh wayland env LD_PRELOAD="$work/late.so" "$program" launch "$game" --windowed > "$work/late/out" 2> "$work/late/err"
+    got=$?; [ $got = 0 ] && ok || bad "late: exit status $got, not 0: $(head -3 "$work/late/err")"
+    [ -s "$work/late/late" ] && ok || bad "late: nothing was late"
+fi
 echo "$passed $failed" > "$work/window.count"; } > "$work/window.log" 2>&1 &
 wait
 
