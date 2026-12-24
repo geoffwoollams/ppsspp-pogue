@@ -32,6 +32,12 @@ fs::path DataFolder();
 bool WriteFile(const fs::path& path, const void* data, size_t size);
 std::optional<std::vector<uint8_t>> ReadFile(const fs::path& path, size_t most);
 
+// The game is this program's alone until it is gone, however that ends: false if another one runs it. One that is ending may
+// still be writing to a slow disk, and is waited for
+bool StartRunning(const fs::path& file, int* waited);
+// This program is ending. For signal handlers too
+void StopRunning();
+
 bool ValidUtf8(std::string_view text);
 std::string Lower(std::string text);
 

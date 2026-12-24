@@ -158,6 +158,12 @@ env SDL_VIDEO_DRIVER=nonsense PPSSPP_POGUE_DATA="$work/window/data" timeout $((2
 DATA=$work/twice play twice-1 "$game" 0 <<< "400 quit" &
 for ((i = 0; i < 300 * slower; i++)); do grep -qs "^started" "$work/twice/log.txt" && break; sleep 0.1; done
 DATA=$work/twice play twice-2 "$game" 1 <<< "1 quit"; code twice-2 already-running; wait $!
+# started again while the one before is still ending
+DATA=$work/soon play soon-1 "$game" 0 <<< "50 hang end
+51 quit" &
+for ((i = 0; i < 300 * slower; i++)); do grep -qs "^ended" "$work/soon/log.txt" && break; sleep 0.05; done
+DATA=$work/soon play soon-2 "$game" 0 <<< "1 quit"; wait $!
+grep -q "was still ending" "$work/soon/log.txt" && ok || bad "soon-2: it didn't wait"
 # files of the player's that are broken
 mkdir -p "$work/broken/data/states/TEST00001" "$work/broken/$saves"
 echo x > "$work/broken/data/states/TEST00001/slot1.state"; echo x > "$work/broken/$saves/PARAM.SFO"; echo x > "$work/broken/$saves/DATA.BIN"

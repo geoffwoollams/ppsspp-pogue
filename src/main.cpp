@@ -8,6 +8,7 @@
 #include "settings.h"
 
 #include <fcntl.h>
+#include <sys/file.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -113,6 +114,30 @@ bool WriteFile(const fs::path& path, const void* data, size_t size)
   const int folder = open(fs::path(target).parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   if (folder >= 0) fsync(folder), close(folder);
   return true;
+}
+
+static int s_running = -1;
+
+bool StartRunning(const fs::path& file, int* waited)
+{
+  constexpr int LONGEST = 30'000; // milliseconds
+  s_running = open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+  if (s_running < 0) return false;
+  // Locked for one alone it is a game that runs; for several, one that ends
+  for (*waited = 0; flock(s_running, LOCK_EX | LOCK_NB); *waited += 20)
+  {
+    if (errno != EWOULDBLOCK || *waited >= LONGEST || flock(s_running, LOCK_SH | LOCK_NB)) return false;
+    flock(s_running, LOCK_UN);
+    usleep(20'000);
+  }
+  return true;
+}
+
+void StopRunning()
+{
+  const int error = errno;
+  if (s_running >= 0) flock(s_running, LOCK_SH | LOCK_NB);
+  errno = error;
 }
 
 std::optional<std::vector<uint8_t>> ReadFile(const fs::path& path, size_t most)

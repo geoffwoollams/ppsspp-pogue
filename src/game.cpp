@@ -17,7 +17,6 @@
 #include <pogue_overlay_sdl3.h>
 
 #include <fcntl.h>
-#include <sys/file.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -59,6 +58,7 @@ Runner r;
 void Crashed(int number)
 {
   if (!watch::Ending()) graphics::TryAnother("its driver crashed");
+  StopRunning();
   static const char log[] = "error crashed: the game's program stopped by mistake\n";
   static const char json[] = "{\"error\": {\"code\": \"crashed\", \"message\": \"the emulator stopped by mistake\"}}\n";
   [[maybe_unused]] ssize_t wrote = write(LogFile(), log, sizeof log - 1);
@@ -533,10 +533,11 @@ int Play(const Launch& launch)
     if (error || access(folder.c_str(), W_OK)) return Fail("data-folder", "can't write to " + data.string());
   }
   // It is held until the program is gone, however that ends
-  const int lock = open((states_folder / "running").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-  if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB)) return Fail("already-running", "the game is running already");
+  int waited = 0;
+  if (!StartRunning(states_folder / "running", &waited)) return Fail("already-running", "the game is running already");
   StartLog(graphics::AnotherTry());
   Log("ppsspp-pogue %s", PPSSPP_POGUE_VERSION);
+  if (waited) Log("the game was still ending: waited %d ms for it", waited);
   saves::Open(game.id);
   if (game.homebrew && !Install(&game)) return Fail("data-folder", "the game can't be copied to " + DataFolder().string());
   r.name = !launch.title.empty() ? launch.title : game.name;

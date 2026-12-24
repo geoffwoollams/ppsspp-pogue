@@ -106,6 +106,7 @@ void End(int status)
   const int error = errno;
   s_status = status;
   s_ending = true;
+  StopRunning();
   sem_post(&s_wanted);
   errno = error;
 }
