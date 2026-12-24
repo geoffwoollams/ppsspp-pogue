@@ -347,7 +347,7 @@ air 'for n in 1 2 3; do one "three-$n" "$disc" <<< "$meets
 one_by_one
 # what comes from strangers does nothing
 air 'python3 -I tests/stranger.py $((40 * slower)) > $work/stranger & s=$!
-    for n in 1 2; do one "hostile-$n" "$disc" <<< "$meets
+    for n in 1 2; do one "hostile-$n" "$disc" <<< "${meets/30/$((n * 100 - 70))}
 800 shot @2.png
 810 quit" & p="$p $!"; done; wait $p; kill $s; wait $s' &
 one_by_one
@@ -397,7 +397,8 @@ without off "ad hoc: "; without quiet "ad hoc: port"
 if command -v xvfb-run > /dev/null; then
     for name in here-1 here-2 there-1 there-2; do ended pair-$name 0; sees pair-$name/1; said pair-$name "others 1"; grep -q "others 2" "$work/pair-$name/data/memstick/result.txt" && bad "pair-$name: with the other computer" || ok; done
 fi
-read -r sent _ heard _ < "$work/stranger"; [ "$sent" -gt 1000 ] && [ "$heard" -gt 0 ] && ok || bad "strangers: $sent sent, $heard heard"
+read -r sent _ heard _ _ believed _ < "$work/stranger"
+[ "$sent" -gt 1000 ] && [ "$heard" -gt 0 ] && [ "$believed" = 3 ] && ok || bad "strangers: $sent sent, $heard heard, $believed believed"
 fi
 echo "$passed $failed" > "$work/together.count" ) > "$work/together.log" 2>&1
 

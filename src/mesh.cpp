@@ -1,6 +1,9 @@
 // Every packet has a mark, a version and a type, the number its sender drew when it opened its port, and that of who it is
-// for. Nobody else knows those numbers, so what a stranger makes up is thrown away. What each console is (its MAC, its
-// name, its group) goes to the others whenever it changes until they say they know, and once a second.
+// for. What each console is (its MAC, its name, its group) goes to the others whenever it changes until they say they know,
+// and once a second.
+//
+// Everyone in the network hears those numbers. So a console is believed at an address only once it has said back from there the
+// word it was told there, and packets are taken from such addresses alone.
 //
 // PDP is packets, as on the console: larger ones go in parts. PTP is a stream of blocks that arrive whole and in order.
 #include "mesh.h"
@@ -12,6 +15,8 @@
 #include "Core/HLE/proAdhocServer.h"
 #include "ext/aemu_postoffice/adhocctl/client/adhocctl.h"
 #include "ext/aemu_postoffice/client/postoffice_client.h"
+
+#include <xxhash.h>
 
 #include <arpa/inet.h>
 #include <signal.h>
@@ -45,19 +50,21 @@ using Group = std::array<uint8_t, 8>;
 using Product = std::array<char, PRODUCT_CODE_LENGTH>;
 
 constexpr uint32_t MARK = 0x41505350; // PSPA
-constexpr uint8_t VERSION = 1;
+constexpr uint8_t VERSION = 2;
 enum Type : uint8_t { HELLO, PDP, PTP_CONNECT, PTP_ACCEPT, PTP_REFUSE, PTP_DATA, PTP_ACK, TYPES };
 
 // Milliseconds
 constexpr uint64_t GONE = 15'000;       // nothing heard for that long
 constexpr uint64_t HELLO_EVERY = 1000, AGAIN = 60;
+constexpr uint64_t SILENT = 3 * HELLO_EVERY; // no longer there, if something better is
 constexpr uint64_t SETTLE = 300;        // two that make the same group at the same moment agree on whose it is
 constexpr uint64_t FIRST_LOOK = 1200;   // a scan right after the port was opened waits for answers that long
 constexpr uint64_t CONNECT_FOR = 5000, REFUSED_AFTER = 1000;
 constexpr uint64_t PARTS_FOR = 1000, LINGER = 5000, MATCH = 30'000;
 
 constexpr size_t PART = 1160;           // bytes in one packet, which then fits through a VPN
-constexpr size_t MOST_PEERS = 64, MOST_PARTIAL = 16, MOST_CONNECTIONS = 512, MOST_WAITING = 16;
+constexpr size_t MOST_PEERS = 64, MOST_PARTIAL = 16, MOST_CONNECTIONS = 512, MOST_WAITING = 16, MOST_WAYS = 8;
+constexpr int MOST_ANSWERS = 2000;      // to greetings of those that aren't believed, in a second
 constexpr size_t PDP_BUFFER = 256 * 1024, PDP_PACKETS = 1024, PTP_BUFFER = 256 * 1024;
 constexpr uint32_t WINDOW = 256;        // packets
 
@@ -84,21 +91,27 @@ struct Partial
   Bytes data;
 };
 
+struct Way // to a console, where it was believed
+{
+  Address at;
+  uint64_t word;              // what it wants to hear back there
+  uint64_t heard;
+};
+
 struct Peer
 {
   Mac mac{};
   uint32_t id = 0;            // for the game's side
   std::string nickname;
-  bool sure = false;          // it knows our number, so it is where it says
   bool grouped = false, settled = false;
   Group group{};
   Mac leader{};
   uint64_t joined = 0;        // its group, by our clock
   uint32_t state = 0;         // the number of what we know of it
   uint32_t knows = 0;         // and of what it knows of us
-  int answers = 0;
-  Address at{};
-  uint64_t heard = 0, heard_there = 0, told = 0;
+  std::vector<Way> ways;
+  Address at{};               // the one of them that is used
+  uint64_t heard = 0, told = 0;
   std::map<uint16_t, Partial> partial;
 };
 
@@ -182,7 +195,9 @@ std::string s_names;          // lan_peers
 uint64_t s_together;
 bool s_open, s_warned;
 uint64_t s_me;                // our number
-uint64_t s_opened, s_greeted, s_broadcast;
+uint64_t s_secret;            // that nobody else hears
+uint64_t s_opened, s_greeted, s_broadcast, s_answered;
+int s_answers;
 uint32_t s_state = 1;
 uint16_t s_packet;
 Mac s_mac{};
@@ -221,12 +236,26 @@ Writer Start(Type type, uint64_t to)
 
 enum : uint8_t { GROUPED = 1, SETTLED = 2, LEAVING = 4 };
 
-Bytes Hello(uint64_t to, const Peer* peer, bool leaving = false)
+Way* WayTo(Peer& peer, const Address& at)
+{
+  const auto it = std::find_if(peer.ways.begin(), peer.ways.end(), [&](const Way& way) { return net::Same(way.at, at); });
+  return it == peer.ways.end() ? nullptr : &*it;
+}
+
+// Only who gets the messages for that address can know it
+uint64_t Word(const Address& at, uint64_t number)
+{
+  const uint64_t about[] = {at.sin_addr.s_addr, at.sin_port, number};
+  return XXH64(about, sizeof about, s_secret);
+}
+
+// `word` is what it is to say back, and `back` what it wanted to hear
+Bytes Hello(uint64_t to, const Peer* peer, uint64_t word, uint64_t back, bool leaving = false)
 {
   static const Session nobody;
   const Session& me = s_session ? *s_session : nobody;
   Writer out = Start(HELLO, to);
-  out.Put(s_together).Put(s_state).Put(peer ? peer->state : 0);
+  out.Put(word).Put(back).Put(s_together).Put(s_state).Put(peer ? peer->state : 0);
   out.Put(uint8_t((me.grouped ? GROUPED : 0) | (me.settled ? SETTLED : 0) | (leaving ? LEAVING : 0)));
   Put(out, s_mac);
   for (const char c : me.product) out.Put(uint8_t(c));
@@ -238,13 +267,12 @@ Bytes Hello(uint64_t to, const Peer* peer, bool leaving = false)
   return out.data;
 }
 
-void Tell(uint64_t number, Peer& peer)
+void Tell(uint64_t number, Peer& peer, bool leaving = false)
 {
   if (number == s_me) return;
-  // One that never proves to be there isn't written to for long
-  if (!peer.sure && ++peer.answers > 5) return;
   peer.told = Now();
-  net::Send(peer.at, Hello(number, &peer));
+  const Way* way = WayTo(peer, peer.at);
+  net::Send(peer.at, Hello(number, &peer, Word(peer.at, number), way ? way->word : 0, leaving));
 }
 
 void TellAll()
@@ -253,7 +281,7 @@ void TellAll()
   for (auto& [number, peer] : s_peers) Tell(number, peer);
 }
 
-bool InMyGroup(const Peer& peer) { return s_session && s_session->grouped && peer.sure && peer.grouped && peer.group == s_session->group; }
+bool InMyGroup(const Peer& peer) { return s_session && s_session->grouped && peer.grouped && peer.group == s_session->group; }
 
 adhocctl_event& Event(int type)
 {
@@ -330,7 +358,7 @@ void AnswerScan()
   std::map<Group, const Peer*> groups;
   for (const auto& [number, peer] : s_peers)
   {
-    if (!peer.sure || !peer.grouped) continue;
+    if (!peer.grouped) continue;
     const Peer*& known = groups[peer.group];
     if (!known || (peer.settled && !known->settled) || (peer.settled == known->settled && peer.joined < known->joined)) known = &peer;
   }
@@ -362,6 +390,7 @@ void Forget(uint64_t number)
 void GotHello(uint64_t from, bool for_me, const Address& at, Reader& in)
 {
   if (from == s_me || !s_session) return;
+  const uint64_t word = in.Get<uint64_t>(), back = in.Get<uint64_t>();
   const uint64_t together = in.Get<uint64_t>(), now = Now();
   const uint32_t state = in.Get<uint32_t>(), knows = in.Get<uint32_t>();
   const uint8_t flags = in.Get<uint8_t>();
@@ -374,9 +403,16 @@ void GotHello(uint64_t from, bool for_me, const Address& at, Reader& in)
   if (!in.Good() || length != in.Left() || length > 127) return;
   if (together != s_together || (mac[0] & 1) || mac == Mac{} || mac == s_mac) return;
   auto it = s_peers.find(from);
+  if (!for_me || back != Word(at, from))
+  {
+    // It is told what to say. (A greeting to all goes on for ever, also to those that know each other)
+    const bool strange = !s_left.count(from) && !(flags & LEAVING) && (it == s_peers.end() ? product == s_session->product : !WayTo(it->second, at));
+    if ((strange || (for_me && word)) && ++s_answers <= MOST_ANSWERS) net::Send(at, Hello(from, it == s_peers.end() ? nullptr : &it->second, Word(at, from), word));
+    return;
+  }
   if (flags & LEAVING)
   {
-    if (it == s_peers.end() || !for_me) return;
+    if (it == s_peers.end()) return;
     Log("ad hoc: %s is gone", Text(it->second.mac).c_str());
     Forget(from);
     if (s_left.size() < 256) s_left[from] = now;
@@ -388,34 +424,38 @@ void GotHello(uint64_t from, bool for_me, const Address& at, Reader& in)
   bool is_new = false;
   if (it == s_peers.end())
   {
-    // It started again, and its goodbye was lost
-    if (for_me)
-      for (auto old = s_peers.begin(); old != s_peers.end(); ++old)
-        if (old->second.mac == mac && old->first != s_me)
-        {
-          Forget(old->first);
-          break;
-        }
+    // It started again, and its goodbye was lost. One that is still there keeps its place
+    for (auto old = s_peers.begin(); old != s_peers.end(); ++old)
+      if (old->second.mac == mac && old->first != s_me)
+      {
+        if (now - old->second.heard <= SILENT) return;
+        Forget(old->first);
+        break;
+      }
     if (s_peers.size() > MOST_PEERS) return;
     it = s_peers.emplace(from, Peer{}).first;
     it->second.at = at;
     it->second.mac = mac;
     // Different for each MAC there is likely to be, and like an address in a network at home
     it->second.id = htonl(0x0A000000 | uint32_t(mac[3]) << 16 | uint32_t(mac[4]) << 8 | mac[5]);
+    // Two whose MACs end alike
+    while (std::any_of(s_peers.begin(), s_peers.end(), [&](const auto& other) { return other.first != from && other.second.id == it->second.id; }))
+      it->second.id = htonl(0x0A000000 | uint32_t(Random() & 0xFFFFFF));
     is_new = true;
+    Log("ad hoc: found %s at %s", Text(mac).c_str(), net::Text(at).c_str());
   }
   Peer& peer = it->second;
   if (peer.mac != mac) return;
-  peer.heard = now;
-  if (for_me && !peer.sure)
+  if (Way* way = WayTo(peer, at)) way->word = word;
+  else
   {
-    peer.sure = true;
-    // Two whose MACs end alike
-    while (std::any_of(s_peers.begin(), s_peers.end(), [&](const auto& other) { return &other.second != &peer && other.second.id == peer.id; }))
-      peer.id = htonl(0x0A000000 | uint32_t(Random() & 0xFFFFFF));
-    Log("ad hoc: found %s at %s", Text(mac).c_str(), net::Text(at).c_str());
+    if (peer.ways.size() >= MOST_WAYS)
+      peer.ways.erase(std::min_element(peer.ways.begin(), peer.ways.end(), [&](const Way& a, const Way& b) {
+        return std::pair(net::Same(a.at, peer.at), a.heard) < std::pair(net::Same(b.at, peer.at), b.heard);
+      }));
+    peer.ways.push_back({at, word, now});
   }
-  if (for_me) peer.knows = knows;
+  peer.knows = knows;
   if (is_new || int32_t(state - peer.state) > 0)
   {
     peer.state = state;
@@ -426,7 +466,7 @@ void GotHello(uint64_t from, bool for_me, const Address& at, Reader& in)
     peer.joined = now - std::min<uint64_t>(age, now);
     peer.nickname.assign(reinterpret_cast<const char*>(in.Rest()), length);
   }
-  if (is_new || (peer.sure && int32_t(state - peer.state) >= 0 && peer.told + AGAIN / 2 < now && knows != s_state)) Tell(from, peer);
+  if (is_new || (int32_t(state - peer.state) >= 0 && peer.told + AGAIN / 2 < now && knows != s_state)) Tell(from, peer);
   Settle();
   UpdateMembers();
 }
@@ -689,18 +729,16 @@ void Got(const Bytes& packet, const Address& at)
   if (it == s_peers.end()) return;
   Peer& peer = it->second;
   const uint64_t now = Now();
-  peer.heard = now;
+  Way* way = WayTo(peer, at);
+  if (!way) return;
+  peer.heard = way->heard = now;
   // The nearest of the ways to it, or the one that still works
-  if (from != s_me)
-  {
-    if (net::Same(at, peer.at)) peer.heard_there = now;
-    else if (now - peer.heard_there > 3 * HELLO_EVERY || net::Nearness(at) > net::Nearness(peer.at))
+  if (!net::Same(at, peer.at))
+    if (const Way* used = WayTo(peer, peer.at); !used || now - used->heard > SILENT || net::Nearness(at) > net::Nearness(peer.at))
     {
       Log("ad hoc: %s is now at %s", Text(peer.mac).c_str(), net::Text(at).c_str());
       peer.at = at;
-      peer.heard_there = now;
     }
-  }
   if (type == HELLO || type >= TYPES) return;
   if (type == PDP) return GotPdpPart(peer, in);
   if (type == PTP_CONNECT) return GotConnect(from, peer, in);
@@ -735,6 +773,7 @@ void Got(const Bytes& packet, const Address& at)
 void Tick()
 {
   const uint64_t now = Now();
+  if (now - s_answered >= 1000) s_answered = now, s_answers = 0;
   // Often at first, so that a scan finds everyone
   const bool early = now - s_opened < 3000;
   if (s_session && now - s_greeted >= 100)
@@ -742,15 +781,15 @@ void Tick()
     s_greeted = now;
     const bool broadcast = now - s_broadcast >= (early ? 250 : HELLO_EVERY);
     if (broadcast) s_broadcast = now;
-    net::SendToAll(Hello(0, nullptr), broadcast, s_peers.size() > 1);
+    net::SendToAll(Hello(0, nullptr, 0, 0), broadcast, s_peers.size() > 1);
   }
   for (auto it = s_peers.begin(); it != s_peers.end();)
   {
     auto& [number, peer] = *it++;
     if (number == s_me) continue;
-    if (now - peer.heard > (peer.sure ? GONE : 5 * HELLO_EVERY))
+    if (now - peer.heard > GONE)
     {
-      if (peer.sure) Log("ad hoc: nothing more from %s", Text(peer.mac).c_str());
+      Log("ad hoc: nothing more from %s", Text(peer.mac).c_str());
       Forget(number);
       continue;
     }
@@ -791,12 +830,13 @@ bool Open()
   if (s_open) return true;
   if (!net::Open(s_names)) return false;
   s_me = Random();
+  s_secret = Random();
   s_opened = Now();
   s_greeted = s_broadcast = 0;
   s_count = {};
   Peer self;
-  self.sure = true;
   self.at = net::Self();
+  self.ways.push_back({self.at, 0, 0});
   s_peers[s_me] = self;
   s_open = true;
   s_stop = false;
@@ -818,8 +858,7 @@ void CloseIfUnused(bool always = false)
     if (!s_open || (!always && (s_session || !s_pdp.empty() || !s_listeners.empty() ||
         std::any_of(s_connections.begin(), s_connections.end(), [](const auto& each) { return !each.second->let_go; })))) return;
     for (int i = 0; i < 2; ++i)
-      for (const auto& [number, peer] : s_peers)
-        if (number != s_me && peer.sure) net::Send(peer.at, Hello(number, &peer, true));
+      for (auto& [number, peer] : s_peers) Tell(number, peer, true);
     s_open = false;
     s_stop = true;
   }
@@ -837,7 +876,7 @@ uint64_t PeerWith(const Mac& mac)
 {
   if (mac == s_mac) return s_me;
   for (const auto& [number, peer] : s_peers)
-    if (peer.mac == mac && peer.sure && number != s_me) return number;
+    if (peer.mac == mac && number != s_me) return number;
   return 0;
 }
 
