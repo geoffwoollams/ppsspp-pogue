@@ -821,16 +821,25 @@ void Tick()
   }
 }
 
+// No stream has anything to send again, no group is being agreed on, and all know all of us. (What comes in ends the wait anyway)
+bool Quiet()
+{
+  return s_connections.empty() && !(s_session && (s_session->scan || (s_session->grouped && !s_session->settled))) &&
+         std::all_of(s_peers.begin(), s_peers.end(), [](const auto& each) { return each.first == s_me || each.second.knows == s_state; });
+}
+
 void Run()
 {
   Bytes packet;
   Address from;
+  int wait = 5;
   while (!s_stop)
   {
-    net::Wait(5);
+    net::Wait(wait);
     const std::lock_guard<std::mutex> lock(s_lock);
     for (int i = 0; i < AT_ONCE && net::Receive(&packet, &from); ++i) Got(packet, from);
     Tick();
+    wait = Quiet() ? 20 : 5;
   }
 }
 
