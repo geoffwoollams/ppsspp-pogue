@@ -26,20 +26,13 @@ public:
   explicit Drawer(Draw::DrawContext* draw) : TextDrawer(draw)
   {
     // the letters first, then the characters of the language, then the others
-    std::vector<const char*> names = {"ltn0", "jpn0", "zh_gb", "kr0"};
     const std::string language = g_Config.sLanguageIni;
-    if (language == "ko_KR") names = {"ltn0", "kr0", "jpn0", "zh_gb"};
-    if (language == "zh_CN" || language == "zh_TW") names = {"ltn0", "zh_gb", "jpn0", "kr0"};
-    for (const char* name : names)
-    {
-      std::vector<uint8_t> data;
-      auto font = std::make_unique<PGF>();
-      if (g_VFS.ReadFileInto((std::string("flash0/font/") + name + ".pgf").c_str(), &data) && font->ReadPtr(data.data(), data.size()))
-        m_fonts.push_back(std::move(font));
-    }
+    m_names = {"ltn0", "jpn0", "zh_gb", "kr0"};
+    if (language == "ko_KR") m_names = {"ltn0", "kr0", "jpn0", "zh_gb"};
+    if (language == "zh_CN" || language == "zh_TW") m_names = {"ltn0", "zh_gb", "jpn0", "kr0"};
   }
 
-  bool IsReady() const override { return !m_fonts.empty(); }
+  bool IsReady() const override { return Font(0); }
 
 protected:
   void EnsureFont(const FontStyle&) override {}
@@ -104,11 +97,29 @@ private:
     }
   }
 
+  // The number-th font there is, or null after the last. Each is only read once a letter isn't in those before it: they are megabytes, and
+  // the game stands still meanwhile
+  const PGF* Font(size_t number) const
+  {
+    while (m_fonts.size() <= number && m_read < m_names.size())
+    {
+      std::vector<uint8_t> data;
+      auto font = std::make_unique<PGF>();
+      if (g_VFS.ReadFileInto((std::string("flash0/font/") + m_names[m_read++] + ".pgf").c_str(), &data) && font->ReadPtr(data.data(), data.size()))
+        m_fonts.push_back(std::move(font));
+    }
+    return number < m_fonts.size() ? m_fonts[number].get() : nullptr;
+  }
+
   bool Find(int letter, PGFCharInfo* info, std::vector<uint8_t>* pixels) const
   {
-    for (int each : {letter, letter < ' ' ? 0 : int('?')})
-      for (const auto& font : m_fonts)
-        if (each && (pixels ? font->GetCharPixels(each, info, pixels) : font->GetCharInfo(each, info, 0))) return true;
+    if (letter < ' ') return false; // no font has those
+    for (int each : {letter, int('?')})
+    {
+      const PGF* font;
+      for (size_t i = 0; (font = Font(i)); ++i)
+        if (pixels ? font->GetCharPixels(each, info, pixels) : font->GetCharInfo(each, info, 0)) return true;
+    }
     return false;
   }
 
@@ -138,7 +149,9 @@ private:
       }
   }
 
-  std::vector<std::unique_ptr<PGF>> m_fonts;
+  std::vector<const char*> m_names; // in the order they are looked at
+  mutable size_t m_read = 0;        // of them
+  mutable std::vector<std::unique_ptr<PGF>> m_fonts;
   std::vector<uint8_t> m_pixels;
 };
 

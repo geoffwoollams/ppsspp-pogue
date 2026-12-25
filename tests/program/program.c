@@ -1,6 +1,7 @@
 // The console's program the tests run. The screen has one colour: red always, green counts, and blue says how it goes.
 // Square saves the count, triangle loads it, circle plays with others beside it, L draws a letter, R ends the program,
-// select jumps to where there is nothing. What it finds is in ms0:/result.txt.
+// select jumps to where there is nothing, start lets the graphics chip draw, and opens a message until circle closes it.
+// What it finds is in ms0:/result.txt.
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned int u32;
@@ -19,7 +20,9 @@ LIBRARY("LoadExecForUser") FUNCTION(sceKernelExitGame, 0x05572A5F) END
 LIBRARY("ThreadManForUser") FUNCTION(sceKernelDelayThread, 0xCEADEB47) END
 LIBRARY("sceUtility")
 FUNCTION(sceUtilitySavedataInitStart, 0x50C4CD57) FUNCTION(sceUtilitySavedataGetStatus, 0x8874DBE0) FUNCTION(sceUtilitySavedataUpdate, 0xD4B95FFB)
-FUNCTION(sceUtilitySavedataShutdownStart, 0x9790B33C) END
+FUNCTION(sceUtilitySavedataShutdownStart, 0x9790B33C) FUNCTION(sceUtilityMsgDialogInitStart, 0x2AD8E239) FUNCTION(sceUtilityMsgDialogGetStatus, 0x9A1C91D7)
+FUNCTION(sceUtilityMsgDialogUpdate, 0x95FC253B) FUNCTION(sceUtilityMsgDialogShutdownStart, 0x67AF3428) END
+LIBRARY("sceGe_user") FUNCTION(sceGeListEnQueue, 0xAB49E76A) FUNCTION(sceGeDrawSync, 0xB287BD61) END
 LIBRARY("sceNet") FUNCTION(sceNetInit, 0x39AF39A6) FUNCTION(sceNetGetLocalEtherAddr, 0x0BF0A3AE) END
 LIBRARY("sceNetAdhocctl")
 FUNCTION(sceNetAdhocctlInit, 0xE26F226E) FUNCTION(sceNetAdhocctlConnect, 0x0AD043ED) FUNCTION(sceNetAdhocctlGetState, 0x75ECD386)
@@ -34,6 +37,8 @@ FUNCTION(sceFontGetNumFontList, 0x27F6E642) FUNCTION(sceFontClose, 0x3AEA8CB6) E
 int sceDisplaySetMode(int, int, int), sceDisplaySetFrameBuf(void*, int, int, int), sceDisplayWaitVblankStart(void), sceCtrlPeekBufferPositive(void*, int);
 int sceIoOpen(const char*, int, int), sceIoWrite(int, const void*, int), sceIoClose(int), sceKernelExitGame(void), sceKernelDelayThread(int);
 int sceUtilitySavedataInitStart(void*), sceUtilitySavedataGetStatus(void), sceUtilitySavedataUpdate(int), sceUtilitySavedataShutdownStart(void);
+int sceUtilityMsgDialogInitStart(void*), sceUtilityMsgDialogGetStatus(void), sceUtilityMsgDialogUpdate(int), sceUtilityMsgDialogShutdownStart(void);
+int sceGeListEnQueue(const void*, void*, int, void*), sceGeDrawSync(int);
 int sceNetInit(int, int, int, int, int), sceNetGetLocalEtherAddr(void*), sceNetAdhocctlInit(int, int, void*), sceNetAdhocctlConnect(const char*);
 int sceNetAdhocctlGetState(int*), sceNetAdhocctlGetPeerList(int*, void*), sceNetAdhocInit(void), sceNetAdhocPdpCreate(void*, int, int, int);
 int sceNetAdhocPdpSend(int, void*, int, void*, int, int, int), sceNetAdhocPdpRecv(int, void*, void*, void*, int*, int, int);
@@ -120,6 +125,36 @@ static void saving(int mode)
   }
   say(mode ? "saved" : "loaded", save.result);
   if (!mode && !save.result && data[1] == ~data[0]) count = data[0], blue = 255;
+}
+
+// The whole screen in green, drawn by the graphics chip in its own memory, with a message in letters of several languages over it
+static void message(void)
+{
+  static struct { u32 colour; short x, y, z, rest; } corners[2] __attribute__((aligned(16))) = {{0xFF00FF00, 0, 0, 0, 0}, {0xFF00FF00, 480, 272, 0, 0}};
+  static u32 list[16] __attribute__((aligned(16)));
+  static struct { u32 size, language, swap, threads[4], result, rest[4], error, kind, number; char text[512]; u32 options, button; } window;
+  _Static_assert(sizeof window == 580, "the size the console wants");
+  static const char text[] = "Aa \xC3\xA9 \xE3\x81\x82 \xE4\xBD\xA0 \xEA\xB0\x80";
+  const u32 at = (u32)corners, commands[] = {
+    0x9C000000, 0x9D040000 | 512, 0xD2000003, 0xD3000000, 0xD4000000, 0xD5000000 | 271 << 10 | 479, 0x15000000, 0x16000000 | 271 << 10 | 479,
+    0x12000000 | 1 << 23 | 2 << 7 | 7 << 2, 0x10000000 | (at >> 8 & 0xF0000), 0x01000000 | (at & 0xFFFFFF), 0x04000000 | 6 << 16 | 2, 0x0F000000, 0x0C000000};
+  copy(list, commands, sizeof commands);
+  memset(&window, 0, sizeof window);
+  window.size = sizeof window, window.language = 1, window.swap = 1, window.kind = 1;
+  for (int i = 0; i < 4; ++i) window.threads[i] = 17 + i;
+  copy(window.text, text, sizeof text);
+  int status = sceUtilityMsgDialogInitStart(&window);
+  if (status) return say("no message", status);
+  while ((status = sceUtilityMsgDialogGetStatus()) != 0)
+  {
+    sceGeListEnQueue(list, 0, -1, 0);
+    sceGeDrawSync(0);
+    if (status == 2) sceUtilityMsgDialogUpdate(1);
+    if (status == 3) sceUtilityMsgDialogShutdownStart();
+    sceDisplaySetFrameBuf((void*)0x44000000, 512, 3, 1);
+    sceDisplayWaitVblankStart();
+  }
+  say("message", window.result);
 }
 
 static u8 heap[4 << 20] __attribute__((aligned(16)));
@@ -286,6 +321,7 @@ __attribute__((section(".text.start"))) void start(void)
     if (pressed & 0x1000) saving(0);
     if (pressed & 0x2000) together();
     if (pressed & 0x100) letter();
+    if (pressed & 8) message();
     if (pressed & 0x200) sceKernelExitGame();
     if (pressed & 1) ((void (*)(void))0x0BADC0DC)();
   }

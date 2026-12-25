@@ -35,6 +35,10 @@ mkdir "$work/icons"
 if has files; then
 info "Test Program (Europe).iso" 'd[0]["name"], d[0]["id"], d[0]["version"], len(d)' "('Test Program', 'TEST00001', '1.02', 1)"
 info "Test Program (Europe).iso" '[open(d[0][x], "rb").read(4) for x in ("icon", "background")]' "[b'\\x89PNG', b'\\x89PNG']"
+# pictures that are there already aren't written again, and one that is wrong is
+echo x > "$work/icons/TEST00001.icon.png"; was=$(stat -c '%i %y' "$work/icons/TEST00001.background.png")
+info "Test Program (Europe).iso" '[open(d[0][x], "rb").read(4) for x in ("icon", "background")]' "[b'\\x89PNG', b'\\x89PNG']"
+[ "$(stat -c '%i %y' "$work/icons/TEST00001.background.png")" = "$was" ] && ok || bad "a picture was written again"
 info packed.cso 'd[0]["id"]' TEST00001
 [ -f "$work/games/packed.chd" ] && info packed.chd 'd[0]["id"]' TEST00001
 info homebrew 'd[0]["name"], d[0]["id"]' "('Homebrew', 'TEST00002')"
@@ -105,6 +109,26 @@ DATA=$data play cut-short "$game" 0 <<< "30 press triangle
 120 shot @1.png
 130 quit"
 read -r _ _ blue <<< "$(colour "$work/cut-short/1.png")"; [ "$blue" -gt 240 ] && [ ! -e "$data/states/TEST00001/saving/TEST000010000" ] && ok || bad "a save that was cut short isn't put back"
+# the graphics chip draws, and a message in all the fonts. The list of its shaders is written once, and again if it is damaged
+play message "$game" 0 <<'S'
+30 press start
+100 shot @1.png
+110 press circle
+160 quit
+S
+read -r red green blue <<< "$(colour "$work/message/1.png")"; [ "${green:-0}" -gt 120 ] && [ "${blue:-0}" -gt 60 ] && ok || bad "the message's picture: $red $green $blue"
+said message "message 0"
+shaders=$work/message/data/memstick/PSP/SYSTEM/CACHE/TEST00001.glshadercache; list=$(sha256sum < "$shaders"); was=$(stat -c '%i %y' "$shaders")
+DATA=$work/message/data play message-again "$game" 0 <<< "30 press start
+100 press circle
+150 quit"
+[ -s "$shaders" ] && [ "$(stat -c '%i %y' "$shaders")" = "$was" ] && ok || bad "the list of shaders was written again"
+log message "started in"; grep -q "linked 2 programs" "$work/message/data/log.txt" && ok || bad "the shaders weren't made ready"
+echo damaged > "$shaders"
+DATA=$work/message/data play message-damaged "$game" 0 <<< "30 press start
+100 press circle
+150 quit"
+[ "$(sha256sum < "$shaders")" = "$list" ] && [ ! -e "$shaders.new" ] && ok || bad "a damaged list of shaders isn't written afresh"
 echo "$passed $failed" > "$work/plays.count"; } > "$work/plays.log" 2>&1 &
 
 has menu && { passed=0 failed=0
@@ -130,8 +154,9 @@ for f in homebrew alone.pbp packed.cso packed.chd; do
 done
 # what homebrew writes beside itself stays in the data folder, and a new start doesn't take it away
 [ -s "$work/kind-homebrew/data/memstick/PSP/GAME/homebrew/EBOOT.PBP" ] && [ -s "$work/kind-alone.pbp/data/memstick/PSP/GAME/alone/EBOOT.PBP" ] && ok || bad "homebrew isn't on the memory card"
-echo x > "$work/kind-homebrew/data/memstick/PSP/GAME/homebrew/scores"
+echo x > "$work/kind-homebrew/data/memstick/PSP/GAME/homebrew/scores"; was=$(stat -c '%i %y' "$work/kind-homebrew/data/homebrew")
 DATA=$work/kind-homebrew/data play again "$work/games/homebrew" 0 <<< "10 quit"
+[ "$(stat -c '%i %y' "$work/kind-homebrew/data/homebrew")" = "$was" ] && ok || bad "the list of homebrew was written again"
 PPSSPP_POGUE_DATA=$work/kind-homebrew/data "$program" saves "$work/games/homebrew" > "$work/written.json" 2> /dev/null
 [ "$(json "$work/written.json" 'd["saves"]')" = "['memstick/PSP/GAME/homebrew/scores']" ] && ok || bad "homebrew's saves: $(tr -d '\n' < "$work/written.json")"
 play term "$game" 0 --set show_fps=on --set resolution=2 --set texture_filter=sharp --set picture=sharp --set stretch=on <<< "60 term"

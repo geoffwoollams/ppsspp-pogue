@@ -23,6 +23,8 @@ save 02-network.patch Core/HLE/sceNetAdhoc.cpp Core/HLE/proAdhoc.cpp Core/HLE/pr
 save 03-saves.patch Core/Dialog/SavedataParam.cpp
 # the console's own windows written with the same fonts games get
 save 04-text.patch Core/Font/PGF.cpp Core/Font/PGF.h Common/Render/Text/draw_text.cpp
+# the list of shaders is written when it has changed, and whole
+save 05-shader-cache.patch GPU/GLES/ShaderManagerGLES.cpp GPU/GLES/ShaderManagerGLES.h
 # nothing left out
 left=$(comm -23 <(changes --name-only | sort) <(sed -n 's|^diff --git a/.* b/||p' patches/*.patch | sort))
 [ -z "$left" ] || { echo "in no patch: $left" >&2; exit 1; }

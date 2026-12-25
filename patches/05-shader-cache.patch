@@ -1,0 +1,98 @@
+diff --git a/GPU/GLES/ShaderManagerGLES.cpp b/GPU/GLES/ShaderManagerGLES.cpp
+index 22266edd28..e0833d84e4 100644
+--- a/GPU/GLES/ShaderManagerGLES.cpp
++++ b/GPU/GLES/ShaderManagerGLES.cpp
+@@ -22,6 +22,7 @@
+ #include <cmath>
+ #include <cstdio>
+ #include <map>
++#include <unordered_map>
+ 
+ #include "Common/Data/Convert/SmallDataConvert.h"
+ #include "Common/Data/Text/I18n.h"
+@@ -500,6 +501,7 @@ void ShaderManagerGLES::Clear() {
+ 		delete shader;
+ 	});
+ 	linkedShaderCache_.clear();
++	countInFile_ = 0;
+ 	fsCache_.Clear();
+ 	vsCache_.Clear();
+ 	lastShader_ = nullptr;
+@@ -932,20 +934,24 @@ bool ShaderManagerGLES::LoadCache(File::IOFile &f) {
+ 	double finish = time_now_d();
+ 
+ 	NOTICE_LOG(Log::G3D, "Precompile: Compiled and linked %d programs (%d vertex, %d fragment) in %0.1f milliseconds", (int)pending.link.size(), (int)pending.vert.size(), (int)pending.frag.size(), 1000 * (finish - pending.start));
++	const size_t count = pending.vert.size() + pending.frag.size() + pending.link.size();
++	countInFile_ = count == CountAll() ? count : 0;
+ 	pending.Clear();
+ 
+ 	return true;
+ }
+ 
+ void ShaderManagerGLES::SaveCache(const Path &filename, DrawEngineGLES *drawEngine) {
+-	if (linkedShaderCache_.empty()) {
++	if (linkedShaderCache_.empty() || CountAll() == countInFile_) {
+ 		return;
+ 	}
+ 
+ 	// TODO: We shouldn't save the cache if we're just running a frame dump.
+ 
+ 	INFO_LOG(Log::G3D, "Saving the shader cache to '%s'", filename.c_str());
+-	FILE *f = File::OpenCFile(filename, "wb");
++	// The file that is there stays until the new one is whole.
++	const Path draft = filename.WithExtraExtension(".new");
++	FILE *f = File::OpenCFile(draft, "wb");
+ 	if (!f) {
+ 		// Can't save, give up for now.
+ 		return;
+@@ -959,28 +965,25 @@ void ShaderManagerGLES::SaveCache(const Path &filename, DrawEngineGLES *drawEngi
+ 	header.numFragmentShaders = GetNumFragmentShaders();
+ 	header.numLinkedPrograms = GetNumPrograms();
+ 	fwrite(&header, 1, sizeof(header), f);
++	std::unordered_map<const Shader *, ShaderID> ids;
+ 	vsCache_.Iterate([&](const ShaderID &id, Shader *shader) {
+ 		fwrite(&id, 1, sizeof(id), f);
++		ids[shader] = id;
+ 	});
+ 	fsCache_.Iterate([&](const ShaderID &id, Shader *shader) {
+ 		fwrite(&id, 1, sizeof(id), f);
++		ids[shader] = id;
+ 	});
+ 	for (const auto &iter : linkedShaderCache_) {
+-		ShaderID vsid, fsid;
+-		vsCache_.Iterate([&](const ShaderID &id, Shader *shader) {
+-			if (iter.vs == shader)
+-				vsid = id;
+-		});
+-		fsCache_.Iterate([&](const ShaderID &id, Shader *shader) {
+-			if (iter.fs == shader)
+-				fsid = id;
+-		});
++		const ShaderID vsid = ids[iter.vs], fsid = ids[iter.fs];
+ 		fwrite(&vsid, 1, sizeof(vsid), f);
+ 		fwrite(&fsid, 1, sizeof(fsid), f);
+ 	}
+-	fclose(f);
+-	if (!AppendShaderCacheChecksum(filename)) {
++	const bool wrote = !ferror(f);
++	if (fclose(f) != 0 || !wrote || !AppendShaderCacheChecksum(draft) || !File::Rename(draft, filename)) {
+ 		ERROR_LOG(Log::G3D, "Failed to write the shader cache");
+-		File::Delete(filename);
++		File::Delete(draft);
++		return;
+ 	}
++	countInFile_ = CountAll();
+ }
+diff --git a/GPU/GLES/ShaderManagerGLES.h b/GPU/GLES/ShaderManagerGLES.h
+index bf278c21e4..628b520ab1 100644
+--- a/GPU/GLES/ShaderManagerGLES.h
++++ b/GPU/GLES/ShaderManagerGLES.h
+@@ -210,4 +210,8 @@ private:
+ 
+ 	typedef DenseHashMap<VShaderID, Shader *> VSCache;
+ 	VSCache vsCache_;
++
++	// How many there were of all kinds when the cache's file was last read or written. They only ever become more, until all are cleared.
++	size_t CountAll() const { return vsCache_.size() + fsCache_.size() + linkedShaderCache_.size(); }
++	size_t countInFile_ = 0;
+ };
