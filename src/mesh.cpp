@@ -12,11 +12,10 @@
 #include "net.h"
 #include "peers.h"
 
+#include "Common/Crypto/sha256.h"
 #include "Core/HLE/proAdhocServer.h"
 #include "ext/aemu_postoffice/adhocctl/client/adhocctl.h"
 #include "ext/aemu_postoffice/client/postoffice_client.h"
-
-#include <xxhash.h>
 
 #include <arpa/inet.h>
 #include <signal.h>
@@ -195,7 +194,7 @@ std::string s_names;          // lan_peers
 uint64_t s_together;
 bool s_open, s_warned;
 uint64_t s_me;                // our number
-uint64_t s_secret;            // that nobody else hears
+std::array<uint64_t, 4> s_secret; // that nobody else hears
 uint64_t s_opened, s_greeted, s_broadcast, s_answered;
 int s_answers;
 uint32_t s_state = 1;
@@ -245,8 +244,16 @@ Way* WayTo(Peer& peer, const Address& at)
 // Only who gets the messages for that address can know it
 uint64_t Word(const Address& at, uint64_t number)
 {
-  const uint64_t about[] = {at.sin_addr.s_addr, at.sin_port, number};
-  return XXH64(about, sizeof about, s_secret);
+  // (The words are heard by others: what they are made from can't be worked out from them)
+  const uint64_t about[] = {s_secret[0], s_secret[1], s_secret[2], s_secret[3], at.sin_addr.s_addr, at.sin_port, number};
+  sha256_context context;
+  uint8_t digest[32];
+  sha256_starts(&context);
+  sha256_update(&context, reinterpret_cast<const uint8_t*>(about), sizeof about);
+  sha256_finish(&context, digest);
+  uint64_t word;
+  std::memcpy(&word, digest, sizeof word);
+  return word;
 }
 
 // `word` is what it is to say back, and `back` what it wanted to hear
@@ -830,7 +837,7 @@ bool Open()
   if (s_open) return true;
   if (!net::Open(s_names)) return false;
   s_me = Random();
-  s_secret = Random();
+  for (uint64_t& part : s_secret) part = Random();
   s_opened = Now();
   s_greeted = s_broadcast = 0;
   s_count = {};
