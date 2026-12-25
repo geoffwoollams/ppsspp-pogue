@@ -118,6 +118,8 @@ play message "$game" 0 <<'S'
 S
 read -r red green blue <<< "$(colour "$work/message/1.png")"; [ "${green:-0}" -gt 120 ] && [ "${blue:-0}" -gt 60 ] && ok || bad "the message's picture: $red $green $blue"
 said message "message 0"
+# (a letter that no font has is a question mark, which is narrow)
+wide=$(python3 -I tests/colour.py "$work/message/1.png" text); [ "${wide:-0}" -gt 145 ] && [ "$wide" -lt 190 ] && ok || bad "the message's letters: $wide wide"
 shaders=$work/message/data/memstick/PSP/SYSTEM/CACHE/TEST00001.glshadercache; list=$(sha256sum < "$shaders"); was=$(stat -c '%i %y' "$shaders")
 DATA=$work/message/data play message-again "$game" 0 <<< "30 press start
 100 press circle
