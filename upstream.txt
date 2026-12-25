@@ -1,4 +1,4 @@
-# Whose source is in upstream/, which is built from as it is, with patches/ over a copy of PPSSPP's: a name, where from, and
+# Whose source is in upstream/, which is built from as it is, with patches/ over copies of PPSSPP's and SDL3's: a name, where from, and
 # the commit. Under each is what isn't included, in .gitignore's way of writing. .git* isn't in any of them, as those files
 # would steer this repository's git.
 # scripts/update-source.sh writes the folder from this file, and the commits here.
