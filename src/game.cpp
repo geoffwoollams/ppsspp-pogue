@@ -98,7 +98,7 @@ void SetVolume(int percent)
   audio::SetVolume(percent);
   if (Get("volume") != "last") return;
   const std::string text = std::to_string(percent);
-  WriteFile(DataFolder() / "volume", text.data(), text.size());
+  WriteFile(DataFolder() / "volume", text.data(), text.size(), false); // the game would stand still until it is on the disk
 }
 
 void ShowSlot(int slot)

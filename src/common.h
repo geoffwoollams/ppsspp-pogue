@@ -28,8 +28,9 @@ void LogTo(int file, const char* ahead);
 // PPSSPP_POGUE_DATA, or ppsspp-pogue in the desktop's folder for data
 fs::path DataFolder();
 
-// The whole file or nothing: it is written beside the old one, and takes its place when it is on the disk
-bool WriteFile(const fs::path& path, const void* data, size_t size);
+// The whole file or nothing: it is written beside the old one, and takes its place when it is on the disk. For what isn't worth
+// waiting for the disk, `now` is false: the file may be lost if the computer loses its power
+bool WriteFile(const fs::path& path, const void* data, size_t size, bool now = true);
 std::optional<std::vector<uint8_t>> ReadFile(const fs::path& path, size_t most);
 
 // The game is this program's alone until it is gone, however that ends: false if another one runs it. One that is ending may

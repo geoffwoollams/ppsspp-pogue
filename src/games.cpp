@@ -133,7 +133,7 @@ bool DescribePbp(FileLoader* file, Game* game, Problem* problem)
   PBPReader pbp(file);
   std::vector<uint8_t> about;
   ParamSFOData sfo;
-  if (pbp.IsValid() && !pbp.IsELF() && pbp.GetSubFile(PBP_PARAM_SFO, &about) && !about.empty()) sfo.ReadSFO(about);
+  if (pbp.IsValid() && !pbp.IsELF() && pbp.GetSubFileSize(PBP_PARAM_SFO) <= 1 << 20 && pbp.GetSubFile(PBP_PARAM_SFO, &about) && !about.empty()) sfo.ReadSFO(about);
   else if (!pbp.IsELF())
   {
     *problem = {"damaged", game->path.string() + " is damaged or isn't complete"};
@@ -353,11 +353,13 @@ bool Install(Game* game)
   std::map<std::string, std::string> known = Installed();
   const auto taken = known.find(name);
   if (taken != known.end() ? taken->second != from.string() : fs::exists(to, error)) name += "-" + game->id, to = card / name;
-  known[name] = from.string();
-  if (from.string().find('\n') == std::string::npos && name.find('\n') == std::string::npos)
+  if (std::string& source = known[name]; source != from.string() && (from.string() + name).find('\n') == std::string::npos)
   {
-    std::ofstream out(DataFolder() / "homebrew");
-    for (const auto& [key, value] : known) out << key << '\n' << value << '\n';
+    // Whole or not at all: without it nobody knows whose the files on the card are
+    source = from.string();
+    std::string list;
+    for (const auto& [key, value] : known) list += key + '\n' + value + '\n';
+    if (!WriteFile(DataFolder() / "homebrew", list.data(), list.size())) Log("error homebrew: the list of it can't be written");
   }
 
   fs::create_directories(to, error);
@@ -372,6 +374,13 @@ bool Install(Game* game)
   // The name as it is written there: a folder may have eboot.pbp
   game->path = to / (alone ? fs::path("EBOOT.PBP") : program.lexically_relative(from));
   return true;
+}
+
+// A picture that is there already is left alone
+bool WritePicture(const fs::path& file, const std::vector<uint8_t>& picture)
+{
+  const auto there = ReadFile(file, picture.size());
+  return (there && *there == picture) || WriteFile(file, picture.data(), picture.size(), false);
 }
 
 int PrintGames(const std::string& path, const std::string& icons)
@@ -397,7 +406,7 @@ int PrintGames(const std::string& path, const std::string& icons)
     {
       const fs::path file = fs::absolute(icons, error) / (game.id + "." + name + ".png");
       json.Key(name);
-      if (!icons.empty() && !picture->empty() && WriteFile(file, picture->data(), picture->size())) json.Text(file.string());
+      if (!icons.empty() && !picture->empty() && WritePicture(file, *picture)) json.Text(file.string());
       else json.Null();
     }
     json.Close('}');
