@@ -229,7 +229,7 @@ stuck() {
     while kill -0 $pid 2> /dev/null; do [ $(((${EPOCHREALTIME/./} - start) / 1000)) -lt $((30000 * slower)) ] || kill -9 $pid; sleep 0.02; done
     wait $pid; got=$?; took=$(((${EPOCHREALTIME/./} - start) / 1000))
     echo "$name: gone after $took ms" >> "$work/times"
-    [ $got = 0 ] && [ $took -lt $((most * slower)) ] && ok || bad "$name: exit status $got after $took ms"
+    [ $got = 0 ] && [ $took -lt $((most * slower)) ] && echo "$name" >> "$work/in-time" || bad "$name: exit status $got after $took ms"
 }
 has stuck && { passed=0 failed=0
 stuck healthy 1500 term <<< "50 hang picture 1" &
@@ -243,7 +243,8 @@ stuck button 4500 script <<< "50 later 1 button
 50 hang frame" &
 wait
 log frame "ended by force"
-[ "$(wc -l < "$work/times")" = 6 ] && ok || bad "those that were stuck: $(wc -l < "$work/times") of 6 ended"
+# (each of them ran in a shell of its own, which can't count here)
+in_time=$(wc -l < "$work/in-time" 2> /dev/null); passed=$((passed + ${in_time:-0})) failed=$((failed + 6 - ${in_time:-0}))
 echo "$passed $failed" > "$work/stuck.count"; } > "$work/stuck.log" 2>&1 &
 wait # those before are timed
 

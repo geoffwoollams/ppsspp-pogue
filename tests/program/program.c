@@ -195,12 +195,12 @@ static void letter(void)
 static void together(void)
 {
   struct { u32 next; char name[128]; u8 mac[6]; u16 rest; u32 flags, heard[2]; } peers[8];
-  struct { u8 mac[6]; int stream, listening, sent, got, bad, started, packets, stop; } others[8];
+  struct { u8 mac[6]; int stream, here, sent, got, bad, started, packets, stop; } others[8];
   struct { int type; char game[9]; u8 rest[3]; } game = {0, "TEST00001", {0}};
   static u8 data[4096];
-  u8 mine[8], from[8];
+  u8 mine[8], from[8], asker[8];
   u16 port;
-  int state = 0, known = 0, told = 0, listener = -1, longest = 0;
+  int state = 0, known = 0, told = 0, listener = -1, longest = 0, accepted = 0, since = 0;
   memset(others, 0, sizeof others);
   sceNetInit(0x20000, 0x20, 0x1000, 0x20, 0x1000), sceNetAdhocInit();
   say("ad hoc", sceNetAdhocctlInit(0x2000, 0x30, &game));
@@ -229,6 +229,7 @@ static void together(void)
         while (l < 6 && others[k].mac[l] == peers[j].mac[l]) ++l;
         here |= l == 6;
       }
+      others[k].here = here;
       if (here) continue;
       if (others[k].started) sceNetAdhocPtpClose(others[k].stream, 0);
       others[k].started = others[k].sent = others[k].got = others[k].packets = others[k].stop = 0;
@@ -260,16 +261,17 @@ static void together(void)
       }
       if (others[k].started == 1 && !(sceNetAdhocPtpConnect(others[k].stream, 0, 1))) others[k].started = 2;
     }
-    int accepted = sceNetAdhocPtpAccept(listener, from, &port, 0, 1);
+    // One may ask before this console was told that it is there: it is kept for some seconds, as nobody asks twice
+    if (accepted <= 0) accepted = sceNetAdhocPtpAccept(listener, asker, &port, 0, 1), since = i;
     for (int k = 0; accepted > 0 && k < known; ++k)
     {
       int l = 0;
-      while (l < 6 && others[k].mac[l] == from[l]) ++l;
-      if (l < 6) continue;
+      while (l < 6 && others[k].mac[l] == asker[l]) ++l;
+      if (l < 6 || !others[k].here) continue;
       others[k].stream = accepted, others[k].started = 2, others[k].sent = others[k].got = 0;
       accepted = 0;
     }
-    if (accepted > 0) sceNetAdhocPtpClose(accepted, 0);
+    if (accepted > 0 && i - since > 300) sceNetAdhocPtpClose(accepted, 0), accepted = 0;
     int all = known > 0;
     for (int k = 0; k < known; ++k)
     {
