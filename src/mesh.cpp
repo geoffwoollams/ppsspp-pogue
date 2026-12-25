@@ -66,6 +66,7 @@ constexpr size_t MOST_PEERS = 64, MOST_PARTIAL = 16, MOST_CONNECTIONS = 512, MOS
 constexpr int MOST_ANSWERS = 2000;      // to greetings of those that aren't believed, in a second
 constexpr size_t PDP_BUFFER = 256 * 1024, PDP_PACKETS = 1024, PTP_BUFFER = 256 * 1024;
 constexpr uint32_t WINDOW = 256;        // packets
+constexpr int AT_ONCE = 1024;           // packets that are looked at before anyone else gets a turn
 
 uint64_t Now()
 {
@@ -648,8 +649,10 @@ void GotData(Connection& connection, Reader& in)
   if (!in.Good() || other != connection.other || in.Left() > PART || connection.state != Connection::OPEN) return;
   s_last_got = Now();
   ++s_count.ptp_in;
+  // The next one has to get in also when those after it have filled the buffer, but not without end: one that sends more than it was
+  // told there is room for has to send it again
   const uint32_t after = number - connection.expected;
-  if (after < WINDOW && !connection.ended && (after == 0 || connection.in_bytes < 2 * PTP_BUFFER) &&
+  if (after < WINDOW && !connection.ended && connection.in_bytes < (after == 0 ? 4 : 2) * PTP_BUFFER &&
       connection.early.emplace(number, std::pair(flags, Bytes(in.Rest(), in.Rest() + in.Left()))).second)
     connection.in_bytes += in.Left();
   for (auto it = connection.early.find(connection.expected); it != connection.early.end(); it = connection.early.find(connection.expected))
@@ -826,7 +829,7 @@ void Run()
   {
     net::Wait(5);
     const std::lock_guard<std::mutex> lock(s_lock);
-    while (net::Receive(&packet, &from)) Got(packet, from);
+    for (int i = 0; i < AT_ONCE && net::Receive(&packet, &from); ++i) Got(packet, from);
     Tick();
   }
 }
