@@ -71,9 +71,10 @@ void WatchDesktop()
 {
   for (;;)
   {
-    Sleep(LOOK_EVERY);
-    const uint64_t since = s_away_since;
-    if (!since || Now() - since < STUCK || s_ending || !s_desktop.try_lock()) continue;
+    // One that goes away from now on isn't stuck before this has slept
+    const uint64_t since = s_away_since, now = Now(), away = since && now > since ? now - since : 0;
+    Sleep(away < STUCK ? long(STUCK - away) : LOOK_EVERY);
+    if (!since || s_away_since != since || Now() - since < STUCK || s_ending || !s_desktop.try_lock()) continue;
     // Still the same frame? The events stay where they are, for the main thread if it comes back
     const auto wants_out = s_wants_out.load();
     if (s_away_since == since && wants_out)
