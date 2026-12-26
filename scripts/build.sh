@@ -1,21 +1,23 @@
 #!/bin/bash
 # Build dist/ppsspp-pogue (x86-64) and dist/aarch64/ppsspp-pogue (ARM64) in containers (docker/), so they run on glibc 2.35 and later.
 # The source is all here (upstream.txt): only the containers' own packages are downloaded, once.
-# usage: scripts/build.sh [--x86_64 | --aarch64] [--fast]    --fast leaves out link-time optimisation, for trying a change
+# usage: scripts/build.sh [--x86_64 | --aarch64] [--fast]    --fast builds in a folder of its own, for trying a change
 # JOBS=4 for a computer that is busy. TARGET=NAME builds only that part.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-lto=ON folder=release machines='x86_64 aarch64'
+folder=release machines='x86_64 aarch64'
 for option; do
     case $option in
-        --fast) lto=OFF folder=fast ;;
+        --fast) folder=fast ;;
         --x86_64 | --aarch64) machines=${option#--} ;;
         *) sed -n 2,5p "$0" >&2; exit 2 ;;
     esac
 done
 jobs=${JOBS:-6}
 commit() { awk -v name="$1" '$1 == name {print $3}' upstream.txt; }
-sdl3=$(commit SDL3)-$(cat patches/SDL3/*.patch | sha256sum | cut -c1-12)
+# each function in a section of its own, so that the linker leaves out those nobody uses
+sections='-ffunction-sections -fdata-sections'
+sdl3=$(commit SDL3)-$({ cat patches/SDL3/*.patch; echo "$sections"; } | sha256sum | cut -c1-12)
 version=$(cat VERSION 2>/dev/null || git describe --tags --always --dirty 2>/dev/null || echo dev)
 [ -e build/prepared ] && [ -z "$(find patches upstream.txt -newer build/prepared)" ] || scripts/prepare.sh
 # an image is made again when its Dockerfile, or the image it starts from, is newer
@@ -47,10 +49,10 @@ for machine in $machines; do
     mkdir -p "$out" "$(dirname "$program")"
     inside $name "
     export PATH=/opt/cargo/bin:\$PATH
-    flags='-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-ffile-prefix-map=$PWD/= -DCMAKE_CXX_FLAGS=-ffile-prefix-map=$PWD/= $more'
+    flags=(-DCMAKE_BUILD_TYPE=Release '-DCMAKE_C_FLAGS=-ffile-prefix-map=$PWD/= $sections' '-DCMAKE_CXX_FLAGS=-ffile-prefix-map=$PWD/= $sections' $more)
     # SDL3, linked in. It opens the desktop's libraries (Wayland, X11, PipeWire...) as it needs them
     if [ ! -e $sdl/done ]; then
-        { cmake -S build/SDL3 -B $sdl/build -G Ninja \$flags -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
+        { cmake -S build/SDL3 -B $sdl/build -G Ninja \"\${flags[@]}\" -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
             -DSDL_CAMERA=OFF -DSDL_GPU=OFF -DSDL_RENDER=OFF -DCMAKE_INSTALL_PREFIX=$PWD/$sdl &&
             nice ninja -j $jobs -C $sdl/build install && rm -r $sdl/build && touch $sdl/done; } > build/sdl.log 2>&1 || { tail -40 build/sdl.log; exit 1; }
     fi
@@ -58,7 +60,7 @@ for machine in $machines; do
         CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=${tool}gcc nice cargo build --locked --release --lib --target aarch64-unknown-linux-gnu \
             --manifest-path upstream/pogue-overlay/core/Cargo.toml --target-dir $PWD/$out/cargo
     fi
-    cmake -S build/ppsspp -B $out -G Ninja \$flags -DHOST=$PWD/src -DLTO=$lto -USDL3_DIR -DCMAKE_PREFIX_PATH=$PWD/$sdl -DPOGUE_OVERLAY_LIBRARY=$overlay \
+    cmake -S build/ppsspp -B $out -G Ninja \"\${flags[@]}\" -DHOST=$PWD/src -USDL3_DIR -DCMAKE_PREFIX_PATH=$PWD/$sdl -DPOGUE_OVERLAY_LIBRARY=$overlay \
         -DLIBRETRO=ON -DHEADLESS=OFF -DUNITTEST=OFF -DATLAS_TOOL=OFF -DUSE_DISCORD=OFF -DUSE_MINIUPNPC=OFF -DUSE_SYSTEM_LIBPNG=OFF -DUSE_CCACHE=OFF \
         -DPOGUE_OVERLAY=$PWD/upstream/pogue-overlay -DPPSSPP_POGUE_VERSION=$version > $out/cmake.log 2>&1 || { tail -40 $out/cmake.log; exit 1; }
     nice ninja -j $jobs ${KEEP_GOING:+-k 0} -C $out ${TARGET:-ppsspp-pogue}
