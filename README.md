@@ -27,7 +27,7 @@ Games that play between several PSPs beside each other (ad hoc mode) play togeth
 network, or over a VPN such as Tailscale: choose the game's own ad hoc or wireless mode on each. A firewall has to let UDP ports 47710 to
 47717 through. More is in [Playing together](https://github.com/geoffwoollams/ppsspp-pogue/wiki/Playing-together).
 
-Saves, states and `log.txt` live in `~/.local/share/ppsspp-pogue/`. Nothing is ever written beside a game. When something goes wrong, see
+Saves, states and `log.txt` live in `~/.local/share/pogue/runnerdata/ppsspp-pogue/`. Nothing is ever written beside a game. When something goes wrong, see
 [Troubleshooting](https://github.com/geoffwoollams/ppsspp-pogue/wiki/Troubleshooting).
 
 ## Thanks and licences
