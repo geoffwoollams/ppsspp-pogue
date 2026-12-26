@@ -42,7 +42,7 @@ Saves, states and `log.txt` live in `~/.local/share/pogue/runnerdata/ppsspp-pogu
 
 ## Thanks
 
-Thank you to Henrik Rydgård and the [PPSSPP](https://www.ppsspp.org) project, whose work does the work of being the console. Thanks too to Katharine Chui
+Thank you to Henrik Rydgård and the [PPSSPP](https://www.ppsspp.org) project, whose work this is built on. Thanks too to Katharine Chui
 for [aemu_postoffice](https://github.com/Kethen/aemu_postoffice), to the developers of [SDL](https://libsdl.org) and [FFmpeg](https://ffmpeg.org), and to
 the [Noto](https://notofonts.github.io) project for the fonts.
 
