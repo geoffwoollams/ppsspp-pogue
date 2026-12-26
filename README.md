@@ -30,10 +30,23 @@ network, or over a VPN such as Tailscale: choose the game's own ad hoc or wirele
 Saves, states and `log.txt` live in `~/.local/share/pogue/runnerdata/ppsspp-pogue/`. Nothing is ever written beside a game. When something goes wrong, see
 [Troubleshooting](https://github.com/geoffwoollams/ppsspp-pogue/wiki/Troubleshooting).
 
-## Thanks and licences
+## Compared to PPSSPP
 
-ppsspp-pogue is built on [PPSSPP](https://www.ppsspp.org), by Henrik Rydgård and the PPSSPP project, which does the work of being the
-console.
+- Ad hoc play needs no server: copies find each other by themselves, on one computer, a local network or a VPN.
+- If a game's save isn't written to its end, the save that was there before is put back.
+- What arrives over the network is limited, and nobody can take another console's place by repeating its greeting.
+- A damaged description in a game file can't take a large amount of memory.
+- The list of shaders is written only when it has changed, and the old one stays until the new one is whole.
+- Less is written to the disk, and waiting in the background wakes the processor less often.
+- A smaller program, and controllers are found sooner at the start.
+
+## Thanks
+
+Thank you to Henrik Rydgård and the [PPSSPP](https://www.ppsspp.org) project, whose work does the work of being the console. Thanks too to Katharine Chui
+for [aemu_postoffice](https://github.com/Kethen/aemu_postoffice), to the developers of [SDL](https://libsdl.org) and [FFmpeg](https://ffmpeg.org), and to
+the [Noto](https://notofonts.github.io) project for the fonts.
+
+## Licences
 
 ppsspp-pogue's own work is under the GNU General Public License 3.0 or later ([LICENSE](LICENSE)). PPSSPP is under version 2.0 or later,
 and the program as a whole under version 3.0. A release has the licences of everything in it in `THIRD-PARTY`, and all the source beside it.
