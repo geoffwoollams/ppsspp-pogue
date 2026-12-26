@@ -11,3 +11,5 @@
 # scripts/release.sh writes the entries.
 #
 # ---- entries
+
+runtime v0.1.0 24605fee0aa4bf10149a1544549cc5dd8f8fd46b0e191ff344239366be820a0a 0 https://github.com/geoffwoollams/ppsspp-pogue/releases/download/v0.1.0/ppsspp-pogue-x86_64.tar.xz
