@@ -15,7 +15,7 @@ add_subdirectory(${POGUE_OVERLAY} pogue-overlay)
 
 # ---- the files PPSSPP reads, put into the program: a name for each under its folder
 set(assets compat.ini knownfuncs.ini)
-foreach(language en_US ja_JP fr_FR es_ES de_DE it_IT nl_NL pt_PT ru_RU ko_KR zh_TW zh_CN pt_BR pl_PL uk_UA tr_TR)
+foreach(language en_US ja_JP fr_FR es_ES de_DE it_IT nl_NL pt_PT ru_RU ko_KR zh_TW zh_CN pt_BR pl_PL uk_UA tr_TR id_ID)
   list(APPEND assets lang/${language}.ini)
 endforeach()
 file(GLOB own RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/assets CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/font/*.pgf ${CMAKE_CURRENT_SOURCE_DIR}/assets/ppge_atlas.*

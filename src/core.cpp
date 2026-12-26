@@ -79,6 +79,7 @@ const Language LANGUAGES[] = {
   {"pt-BR", "pt_BR", PSP_SYSTEMPARAM_LANGUAGE_PORTUGUESE}, {"pl", "pl_PL", PSP_SYSTEMPARAM_LANGUAGE_ENGLISH},
   {"uk", "uk_UA", PSP_SYSTEMPARAM_LANGUAGE_ENGLISH},  {"tr", "tr_TR", PSP_SYSTEMPARAM_LANGUAGE_ENGLISH},
   {"mi", "mi_NZ", PSP_SYSTEMPARAM_LANGUAGE_ENGLISH},
+  {"id", "id_ID", PSP_SYSTEMPARAM_LANGUAGE_ENGLISH},
 };
 
 const Language& ChooseLanguage()
@@ -95,7 +96,8 @@ const Language& ChooseLanguage()
       }
     std::replace(wanted.begin(), wanted.end(), '_', '-');
     wanted = wanted.substr(0, wanted.find_first_of(".@"));
-    if (wanted.compare(0, 2, "zh") == 0) wanted = wanted == "zh-TW" || wanted == "zh-HK" || wanted == "zh-Hant" ? "zh-TW" : "zh-CN";
+    if (wanted.compare(0, 2, "zh") == 0) wanted = wanted == "zh-TW" || wanted == "zh-HK" || wanted == "zh-MO" || wanted.compare(0, 7, "zh-Hant") == 0 ? "zh-TW" : "zh-CN";
+    else if (wanted == "in" || wanted.compare(0, 3, "in-") == 0) wanted = "id";
     else if (wanted != "pt-BR") wanted = wanted.substr(0, wanted.find('-'));
   }
   for (const Language& each : LANGUAGES)
