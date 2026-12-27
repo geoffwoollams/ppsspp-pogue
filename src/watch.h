@@ -9,8 +9,8 @@ namespace pogue::watch {
 // The main thread calls it, before there is a window
 void Start();
 
-// The program should be gone soon: if it isn't in two seconds, it is ended with this status. For the main thread as it
-// goes, and for signals
+// The program should be gone soon: once nothing has been done for that in two seconds, it is ended with this status, and after
+// seven whatever it does. For the main thread as it goes, and for signals
 void End(int status = 0);
 bool Ending();
 
@@ -25,6 +25,16 @@ struct Away
   ~Away();
   Away(const Away&) = delete;
   Away& operator=(const Away&) = delete;
+};
+
+// While one of these lives, something of the player's is being written, and the program isn't ended by force
+void Keep(bool begins);
+struct Keeping
+{
+  Keeping() { Keep(true); }
+  ~Keeping() { Keep(false); }
+  Keeping(const Keeping&) = delete;
+  Keeping& operator=(const Keeping&) = delete;
 };
 
 // Whether the player wants out, by what waits to be dealt with. `stuck` is in milliseconds

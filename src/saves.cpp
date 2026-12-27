@@ -1,6 +1,7 @@
 #include "saves.h"
 
 #include "games.h"
+#include "watch.h"
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -79,6 +80,7 @@ void Open(const std::string& id)
 
 void Begin(const std::string& name)
 {
+  watch::Keep(true); // until End, which always comes
   if (!Plain(name) || s_id.empty()) return;
   const std::lock_guard<std::mutex> lock(s_lock);
   std::error_code error;
@@ -100,6 +102,7 @@ void Begin(const std::string& name)
 
 void End(const std::string& name, bool worked)
 {
+  const struct Kept { ~Kept() { watch::Keep(false); } } kept;
   if (!Plain(name) || s_id.empty()) return;
   const std::lock_guard<std::mutex> lock(s_lock);
   std::error_code error;

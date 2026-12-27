@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL_events.h>
 
+#include <fcntl.h>
 #include <semaphore.h>
 #include <unistd.h>
 
@@ -19,13 +20,14 @@ namespace pogue::watch {
 
 namespace {
 
-constexpr long PATIENCE = 2000;   // milliseconds from the wish to end until it is done by force
+constexpr long PATIENCE = 2000;   // milliseconds without any work on the end until it is done by force
+constexpr long LONGEST = 7000;    // and with it
 constexpr uint64_t STUCK = 1000;  // a frame that takes longer
 constexpr long LOOK_EVERY = 100;
 
 sem_t s_wanted;
 std::atomic<bool> s_ending;
-std::atomic<int> s_status;
+std::atomic<int> s_status, s_keeping;
 std::atomic<const char*> s_at{"the game"};
 
 // Held by the main thread, but for when it is Away
@@ -59,10 +61,41 @@ void EndByForce()
   _exit(s_status);
 }
 
+// Whether the main thread waits for a disk or a driver, or the program has had one work for it since the last look: a slow one isn't
+// a stuck one. The file has the main thread's state in field 3, and all threads' time in the system, in hundredths of a second, in 15
+bool InSystem()
+{
+  static unsigned long before;
+  char text[512];
+  const int file = open("/proc/self/stat", O_RDONLY | O_CLOEXEC);
+  if (file < 0) return false;
+  const ssize_t size = read(file, text, sizeof text - 1);
+  close(file);
+  if (size <= 0) return false;
+  text[size] = 0;
+  const char* at = std::strrchr(text, ')');
+  if (!at || !at[1] || !at[2]) return false;
+  const char state = at[2];
+  for (int field = 2; at && field < 15; ++field) at = std::strchr(at + 1, ' ');
+  unsigned long time = 0;
+  if (at)
+    for (++at; *at >= '0' && *at <= '9'; ++at) time = time * 10 + (*at - '0');
+  const unsigned long worked = time - before;
+  before = time;
+  return state == 'D' || worked >= LOOK_EVERY / 20;
+}
+
 void WaitForEnd()
 {
   while (sem_wait(&s_wanted)) {}
-  Sleep(PATIENCE);
+  InSystem();
+  // (in short steps: time the whole program was stopped for doesn't count)
+  for (long all = 0, idle = 0; idle < PATIENCE && all < LONGEST; all += LOOK_EVERY)
+  {
+    Sleep(LOOK_EVERY);
+    const bool works = InSystem();
+    idle = works || s_keeping > 0 ? 0 : idle + LOOK_EVERY;
+  }
   EndByForce();
 }
 
@@ -114,6 +147,7 @@ void End(int status)
 
 void At(const char* what) { s_at = what; }
 bool Ending() { return s_ending; }
+void Keep(bool begins) { s_keeping += begins ? 1 : -1; }
 
 Away::Away()
 {

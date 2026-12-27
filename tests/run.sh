@@ -230,6 +230,7 @@ stuck() {
     if [ "$how" = term ]; then sleep 0.5; start=${EPOCHREALTIME/./}; kill -TERM $pid; else start=${EPOCHREALTIME/./}; fi
     while kill -0 $pid 2> /dev/null; do [ $(((${EPOCHREALTIME/./} - start) / 1000)) -lt $((30000 * slower)) ] || kill -9 $pid; sleep 0.02; done
     wait $pid; got=$?; took=$(((${EPOCHREALTIME/./} - start) / 1000))
+    grep -qs "^hang" "$dir/data/log.txt" || { bad "$name: nothing got stuck"; return; }
     echo "$name: gone after $took ms" >> "$work/times"
     [ $got = 0 ] && [ $took -lt $((most * slower)) ] && echo "$name" >> "$work/in-time" || bad "$name: exit status $got after $took ms"
 }
@@ -245,6 +246,23 @@ stuck button 4500 script <<< "50 later 1 button
 50 hang frame" &
 wait
 log frame "ended by force"
+# what is being written when the game is told to end is finished, though the disk takes three seconds
+if cc -shared -fPIC tests/slow.c -o "$work/slow.so" -ldl; then
+    for each in state save; do
+        dir=$work/slow-$each; mkdir -p "$dir"
+        [ $each = state ] && echo "50 save 2" > "$dir/script" || echo "50 press square" > "$dir/script"
+        env LD_PRELOAD="$work/slow.so" SLOW=$each SLOW_FILE="$dir/slow" SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy HOME="$dir" PPSSPP_POGUE_DATA="$dir/data" \
+            PPSSPP_POGUE_SCRIPT="$dir/script" "$program" launch "$game" --windowed > "$dir/out" 2> "$dir/err" & pid=$!
+        for ((i = 0; i < 600 * slower; i++)); do [ -e "$dir/slow" ] && break; sleep 0.05; done
+        sleep 0.2; kill -TERM $pid
+        for ((i = 0; i < 300 * slower; i++)); do kill -0 $pid 2> /dev/null || break; sleep 0.1; done
+        kill -9 $pid 2> /dev/null; wait $pid; got=$?
+        [ -e "$dir/slow" ] && [ $got = 0 ] && ok || bad "slow-$each: exit status $got"
+        grep -q "by force" "$dir/data/log.txt" && bad "slow-$each: ended by force" || ok
+    done
+    [ -s "$work/slow-state/data/states/TEST00001/slot2.state" ] && [ ! -e "$work/slow-state/data/states/TEST00001/slot2.state.new" ] && ok || bad "slow-state: no whole state"
+    [ -s "$work/slow-save/$saves/DATA.BIN" ] && [ -s "$work/slow-save/$saves/PARAM.SFO" ] && [ -z "$(ls -A "$work/slow-save/data/states/TEST00001/saving")" ] && ok || bad "slow-save: the save isn't whole"
+else bad "tests/slow.c doesn't compile"; fi
 # (each of them ran in a shell of its own, which can't count here)
 in_time=$(wc -l < "$work/in-time" 2> /dev/null); passed=$((passed + ${in_time:-0})) failed=$((failed + 6 - ${in_time:-0}))
 echo "$passed $failed" > "$work/stuck.count"; } > "$work/stuck.log" 2>&1 &

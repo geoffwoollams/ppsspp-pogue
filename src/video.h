@@ -48,5 +48,7 @@ void Keep(const fs::path& path, bool window);
 bool Kept();
 // The display's frames a second, or 0
 double DisplayRate();
+// For tests: the thread that draws gets stuck for so long, as in a driver; 0: for ever
+void Hang(int seconds);
 
 } // namespace pogue::video

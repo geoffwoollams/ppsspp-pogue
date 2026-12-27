@@ -4,6 +4,7 @@
 #include "names.h"
 #include "saves.h"
 #include "settings.h"
+#include "watch.h"
 
 #include "Common/CPUDetect.h"
 #include "Common/Data/Text/I18n.h"
@@ -29,12 +30,15 @@
 #include "GPU/Common/PresentationCommon.h"
 #include "GPU/GPUCommon.h"
 
+#include <fcntl.h>
 #include <sys/random.h>
 #include <unistd.h>
 #include <xxhash.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
+#include <thread>
 
 namespace pogue::core {
 
@@ -383,6 +387,7 @@ void SetArea(const video::Rect& area) { s_area = area; }
 // It is written beside the old one, and takes its place when it is whole
 bool SaveState(const fs::path& path)
 {
+  const watch::Keeping keeping;
   const fs::path draft = path.string() + ".new";
   std::error_code error;
   if (!Finish([](const Path& to, SaveState::Callback done) { return SaveState::Save(to, -1, done); }, draft))
@@ -390,6 +395,18 @@ bool SaveState(const fs::path& path)
     fs::remove(draft, error);
     return false;
   }
+  // It is on the disk before it takes the old one's place. A slow disk doesn't hold up the pictures
+  std::atomic<bool> done{false};
+  std::thread sync([&] {
+    if (const int file = open(draft.c_str(), O_RDONLY | O_CLOEXEC); file >= 0) fsync(file), close(file);
+    done = true;
+  });
+  while (!done)
+  {
+    Picture(false);
+    if (!done) SDL_Delay(1);
+  }
+  sync.join();
   fs::rename(draft, path, error);
   return !error;
 }

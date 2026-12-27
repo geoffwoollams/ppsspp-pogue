@@ -51,6 +51,7 @@ bool s_accelerated, s_shared;
 PogueOverlay* s_overlay; // under overlay_lock
 
 std::atomic<int> s_number = -1;
+std::atomic<int> s_hang = -1;
 
 // What the drawing thread is asked for and tells
 std::mutex s_lock;
@@ -234,6 +235,12 @@ void Show(PogueOverlayGL* gl)
     lock.unlock();
     s_told.notify_all();
   }
+  if (const int hang = s_hang.exchange(-1); hang >= 0)
+  {
+    Log("hang: picture");
+    do SDL_Delay(hang ? hang * 1000 : 1000);
+    while (!hang);
+  }
   SDL_GL_SwapWindow(s_window);
   glBindFramebuffer(GL_FRAMEBUFFER, GLuint(frame));
 }
@@ -364,6 +371,7 @@ void SetOverlay(PogueOverlay* overlay)
 }
 
 void ShowNumber(int number) { s_number = number; }
+void Hang(int seconds) { s_hang = seconds; }
 
 void SetPicture(const Rect& where)
 {

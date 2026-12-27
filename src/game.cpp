@@ -110,7 +110,7 @@ void ShowSlot(int slot)
 bool SaveState(int slot)
 {
   const uint64_t start = SDL_GetTicks();
-  const bool worked = states::Save(slot);
+  const bool worked = [slot] { const watch::Away away; return states::Save(slot); }();
   Log("state %d: %s in %d ms", slot + 1, worked ? "saved" : "error not saved", int(SDL_GetTicks() - start));
   ShowSlot(slot);
   return worked;
@@ -124,7 +124,7 @@ bool LoadState(int slot)
     return false;
   }
   const uint64_t start = SDL_GetTicks();
-  const bool worked = states::Load(slot);
+  const bool worked = [slot] { const watch::Away away; return states::Load(slot); }();
   Log("state %d: %s in %d ms", slot + 1, worked ? "loaded" : "error not loaded", int(SDL_GetTicks() - start));
   return worked;
 }
@@ -138,6 +138,7 @@ video::Rect PictureArea()
 
 bool KeepPicture(const fs::path& path, bool window)
 {
+  const watch::Away away;
   video::Keep(path, window);
   core::Redraw();
   return video::Kept();
@@ -332,8 +333,10 @@ void DoScript(const std::vector<std::string>& words)
   else if (what == "term") raise(SIGTERM);
   else if (what == "hang")
   {
+    const int seconds = words.size() > 2 ? std::atoi(words[2].c_str()) : 0;
     if (value == "sound") audio::Hang(), Log("hang: sound");
-    else s_hang = value, s_hang_seconds = words.size() > 2 ? std::atoi(words[2].c_str()) : 0;
+    else if (value == "picture") video::Hang(seconds);
+    else s_hang = value, s_hang_seconds = seconds;
   }
   else if (what == "later" && words.size() > 2) DoLater(words[2], std::atof(value.c_str()));
   else if (what == "held")
