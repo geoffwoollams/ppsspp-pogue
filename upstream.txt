@@ -97,7 +97,7 @@ ppsspp/ext/zstd https://github.com/facebook/zstd.git 916e8e70b33317d469a41ee837e
     !/lib/
     /lib/legacy/
     /lib/deprecated/
-SDL3 https://github.com/libsdl-org/SDL.git 147a8ee32dbf9ac02f3794964490687b6bbda1bc
+SDL3 https://github.com/libsdl-org/SDL.git 4efb4a0d95e8187a77f2574d197e6843e483c5bf
     /*.md
     !/README.md
     !/CREDITS.md

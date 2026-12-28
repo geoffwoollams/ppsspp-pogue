@@ -1,0 +1,79 @@
+diff --git a/Core/HLE/sceNetAdhocMatching.cpp b/Core/HLE/sceNetAdhocMatching.cpp
+index 9ea66b9e56..b3dc6cd0eb 100644
+--- a/Core/HLE/sceNetAdhocMatching.cpp
++++ b/Core/HLE/sceNetAdhocMatching.cpp
+@@ -2528,6 +2528,11 @@ int sceNetAdhocMatchingGetPoolStat(u32 poolstatPtr) {
+ void __NetMatchingCallbacks() { //(int matchingId)
+ 	std::lock_guard<std::recursive_mutex> adhocGuard(adhocEvtMtx);
+ 	hleSkipDeadbeef();
++	if (__KernelGetCurThread() == 0) {
++		// The game's handler, which runs on this thread, stopped matching. That deleted the thread.
++		hleReSchedule("matching thread deleted");
++		return hleNoLogVoid();
++	}
+ 	// Note: Super Pocket Tennis / Thrillville Off the Rails seems to have a very short timeout (ie. ~5ms) while waiting for the event to arrived on the callback handler, but Lord of Arcana may not work well with 5ms (~3m or ~10ms seems to be good)
+ 	// Games with 4-players or more (ie. Gundam: Senjou No Kizuna Portable) will also need lower delay/latency (ie. ~3ms seems to be good, 2ms or lower doesn't work well) so MatchingEvents can be processed faster, thus won't be piling up in the queue.
+ 	// Using 3ms seems to fix Player list issue on StarWars The Force Unleashed.
+diff --git a/Core/PSPLoaders.cpp b/Core/PSPLoaders.cpp
+index 6da123526c..0530e870b4 100644
+--- a/Core/PSPLoaders.cpp
++++ b/Core/PSPLoaders.cpp
+@@ -687,13 +687,9 @@ bool Load_PSP_ELF_PBP(FileLoader *fileLoader, std::string_view discId, bool load
+ 	std::string finalName = ms_path + file;
+ 
+ 	std::string homebrewName = PSP_CoreParameter().fileToStart.ToVisualString();
+-	std::size_t lslash = homebrewName.find_last_of('/');
+-	std::size_t rslash = homebrewName.find_last_of('\\');
+-	if (lslash != homebrewName.npos) {
+-		homebrewName = homebrewName.substr(lslash + 1);
+-	}
+-	if (rslash != homebrewName.npos) {
+-		homebrewName = homebrewName.substr(rslash + 1);
++	std::size_t slash = homebrewName.find_last_of("/\\");
++	if (slash != homebrewName.npos) {
++		homebrewName = homebrewName.substr(slash + 1);
+ 	}
+ 	std::string discID = g_paramSFO.GetDiscID();
+ 	std::string discVersion = g_paramSFO.GetValueString("DISC_VERSION");
+diff --git a/assets/compat.ini b/assets/compat.ini
+index a724fb4fd4..12af71e67f 100644
+--- a/assets/compat.ini
++++ b/assets/compat.ini
+@@ -2195,6 +2195,21 @@ NPJH50148 = true
+ ULES00262 = true
+ ULUS10064 = true
+ ULKS46087 = true
++# God of War: Ghost of Sparta - issue #23600 (drops to 30 fps at the temple entrances, where our GE timing puts a frame at almost two vblanks)
++UCUS98737 = true
++UCAS40323 = true
++NPHG00092 = true
++NPEG00044 = true
++NPEG00045 = true
++NPJG00120 = true
++NPUG80508 = true
++UCJS10114 = true
++UCES01401 = true
++UCES01473 = true
++# God of War: Ghost of Sparta Demo
++NPEG90035 = true
++NPUG70125 = true
++NPJG90095 = true
+ 
+ [CorrectCullAfterClip]
+ # Games that need culling to happen accurately *after* clipping, which the GPU's clip and cull distances can't do.
+diff --git a/ext/jpge/jpgd.cpp b/ext/jpge/jpgd.cpp
+index 61487d1c51..53b6a7aaeb 100644
+--- a/ext/jpge/jpgd.cpp
++++ b/ext/jpge/jpgd.cpp
+@@ -2514,7 +2514,11 @@ namespace jpgd {
+ 				num_blocks = m_comp_h_samp[component_id] * m_comp_v_samp[component_id];
+ 
+ 				while (num_blocks--)
++				{
++					if (m_blocks_per_mcu >= JPGD_MAX_BLOCKS_PER_MCU)
++						return false;
+ 					m_mcu_org[m_blocks_per_mcu++] = component_id;
++				}
+ 			}
+ 		}
+ 

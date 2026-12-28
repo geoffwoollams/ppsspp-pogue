@@ -1,5 +1,5 @@
 diff --git a/Core/Dialog/SavedataParam.cpp b/Core/Dialog/SavedataParam.cpp
-index 7acb2d2b73..3aff687c1c 100644
+index 7acb2d2b73..7de7b87284 100644
 --- a/Core/Dialog/SavedataParam.cpp
 +++ b/Core/Dialog/SavedataParam.cpp
 @@ -27,6 +27,12 @@
@@ -54,3 +54,11 @@ index 7acb2d2b73..3aff687c1c 100644
  	return 0;
  }
  
+@@ -1542,6 +1562,7 @@ void SavedataParam::Clear() {
+ 		saveDataList = NULL;
+ 		saveDataListCount = 0;
+ 	}
++	saveNameListDataCount = 0;
+ 	if (noSaveIcon)
+ 	{
+ 		delete noSaveIcon->texture;

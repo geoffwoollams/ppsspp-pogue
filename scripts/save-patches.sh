@@ -25,6 +25,8 @@ save 03-saves.patch Core/Dialog/SavedataParam.cpp
 save 04-text.patch Core/Font/PGF.cpp Core/Font/PGF.h Common/Render/Text/draw_text.cpp
 # the list of shaders is written when it has changed, and whole
 save 05-shader-cache.patch GPU/GLES/ShaderManagerGLES.cpp GPU/GLES/ShaderManagerGLES.h
+# PPSSPP's own fixes from after this version (the one for the list of saves is in 03)
+save 06-later-fixes.patch ext/jpge/jpgd.cpp Core/HLE/sceNetAdhocMatching.cpp Core/PSPLoaders.cpp assets/compat.ini
 # nothing left out
 left=$(comm -23 <(changes --name-only | sort) <(sed -n 's|^diff --git a/.* b/||p' patches/*.patch | sort))
 [ -z "$left" ] || { echo "in no patch: $left" >&2; exit 1; }
