@@ -12,4 +12,4 @@
 #
 # ---- entries
 
-runtime v0.1.0 24605fee0aa4bf10149a1544549cc5dd8f8fd46b0e191ff344239366be820a0a 0 https://github.com/geoffwoollams/ppsspp-pogue/releases/download/v0.1.0/ppsspp-pogue-x86_64.tar.xz
+runtime ppsspp-pogue2 bbd585ced2721e1c3b2e42e2eeafdd4005c86c4a1c4c327704f88c5efed7e995 0 https://github.com/geoffwoollams/ppsspp-pogue/releases/download/ppsspp-pogue2/ppsspp-pogue-x86_64.tar.xz
