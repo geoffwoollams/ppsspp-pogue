@@ -299,6 +299,15 @@ void Prepare()
   if (s_only) SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1", SDL_HINT_OVERRIDE);
 }
 
+void Share(PogueOverlaySDL3* helper)
+{
+  if (!s_only) return;
+  std::vector<const char*> ids;
+  for (const auto& id : s_players) ids.push_back(id.c_str());
+  static const char* none;
+  pogue_overlay_sdl3_give(helper, ids.empty() ? &none : ids.data(), int(ids.size()));
+}
+
 void Open()
 {
   if (HasKeyboard()) s_devices[0].id = "keyboard";

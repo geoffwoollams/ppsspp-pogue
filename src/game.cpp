@@ -567,6 +567,7 @@ int Play(const Launch& launch)
   }
   SetIcon();
   r.helper = pogue_overlay_sdl3_attach(r.overlay, video::Window());
+  input::Share(r.helper);
   video::SetOverlay(r.overlay);
   graphics::Opened();
   if (!video::Accelerated()) graphics::TryAnother("the processor draws in its place");
