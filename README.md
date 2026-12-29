@@ -20,6 +20,9 @@ It plays `.iso`, `.cso`, `.chd` and `.pbp` files, and folders with an `EBOOT.PBP
 [Using it without Pogue](https://github.com/geoffwoollams/ppsspp-pogue/wiki/Using-it-without-Pogue), and all the settings in
 [Settings](https://github.com/geoffwoollams/ppsspp-pogue/wiki/Settings).
 
+`ppsspp-pogue update` gets the newest release and puts it in place of this one; saves, states and settings stay. Pogue updates
+the copy it has by itself.
+
 The menu (save and load state, volume, screenshot, quit) opens with View+B on a controller or Shift+Esc. F11 or Alt+Enter goes in and out
 of full screen.
 

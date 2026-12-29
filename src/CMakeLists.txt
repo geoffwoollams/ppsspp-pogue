@@ -48,5 +48,5 @@ set_source_files_properties(names.c PROPERTIES COMPILE_DEFINITIONS "NAMES_LIST=\
 target_compile_definitions(ppsspp-pogue PRIVATE PPSSPP_POGUE_VERSION="${PPSSPP_POGUE_VERSION}")
 target_compile_options(ppsspp-pogue PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wno-unused-parameter -Wno-unused-function>)
 target_include_directories(ppsspp-pogue PRIVATE ${POGUE_OVERLAY}/examples ${CMAKE_SOURCE_DIR}/ext/xxhash)
-target_link_libraries(ppsspp-pogue PRIVATE Core Common pogue-overlay-sdl3 SDL3::SDL3 Threads::Threads)
+target_link_libraries(ppsspp-pogue PRIVATE Core Common pogue-overlay-sdl3 pogue-update SDL3::SDL3 Threads::Threads)
 target_link_options(ppsspp-pogue PRIVATE -static-libstdc++ -static-libgcc -Wl,--gc-sections -Wl,-z,relro,-z,now)

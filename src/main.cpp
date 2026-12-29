@@ -7,6 +7,8 @@
 #include "saves.h"
 #include "settings.h"
 
+#include "pogue_update.h"
+
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
@@ -34,7 +36,8 @@ static constexpr char USAGE[] =
   "      --only-players       this copy ignores all other devices, the keyboard and mouse included\n"
   "      --windowed           starts in a window rather than full screen\n"
   "      --set NAME=VALUE     a setting\n"
-  "  ppsspp-pogue version\n";
+  "  ppsspp-pogue version\n"
+  "  ppsspp-pogue update                   gets the newest release and puts it in this one's place\n";
 
 static int s_log = STDERR_FILENO;
 static std::string s_ahead;
@@ -330,6 +333,13 @@ static int Main(int argc, char** argv)
   {
     std::puts(PPSSPP_POGUE_VERSION);
     return 0;
+  }
+  if (command == "update" && argc == 2)
+  {
+    PogueUpdate update{};
+    update.name = "ppsspp-pogue";
+    update.version = PPSSPP_POGUE_VERSION;
+    return pogue_update(&update);
   }
   if (command == "info" && rest.size() == 1) return PrintGames(rest[0], icons);
   if (command == "saves" && rest.size() == 1) return PrintSaves(rest[0]);
