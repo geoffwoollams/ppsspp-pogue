@@ -19,7 +19,7 @@ namespace pogue {
 namespace {
 
 constexpr size_t MOST_PICTURE = 4 << 20;
-constexpr int DEEPEST = 8; // folders
+constexpr int DEEPEST = 12; // folders
 
 bool HasEnding(const fs::path& path, std::initializer_list<const char*> endings)
 {
