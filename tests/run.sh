@@ -1,9 +1,9 @@
 #!/bin/bash
 # Tests dist/ppsspp-pogue with a small program of its own (tests/program): no games, no window, no sound. About a minute.
-# usage: tests/run.sh [PART]...    (files plays menu errors stuck share window together)
+# usage: tests/run.sh [PART]...    (files content plays menu errors stuck share window together)
 # SLOWER=N gives everything N times as long. What it made stays in build/tests/ to look at.
 cd "$(dirname "$0")/.." || exit 1
-parts=${*:-files plays menu errors stuck share window together}
+parts=${*:-files content plays menu errors stuck share window together}
 work=$PWD/build/${WORK:-tests} program=${PPSSPP_POGUE:-$PWD/dist/ppsspp-pogue} slower=${SLOWER:-1} failed=0 passed=0
 rm -rf "$work"; mkdir -p "$work/games"
 # no way to the real desktop, its D-Bus or its speakers, whatever a driver tries
@@ -15,8 +15,8 @@ export SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0xffff/0xffff
 # nor to a graphics card: Mesa's software OpenGL
 export LIBGL_ALWAYS_SOFTWARE=1 EGL_LOG_LEVEL=fatal LP_NUM_THREADS=${LP_NUM_THREADS:-2}
 for each in /usr/share/glvnd/egl_vendor.d/*mesa.json; do [ -e "$each" ] && export __EGL_VENDOR_LIBRARY_FILENAMES=$each; done
-tests/program/build.sh build/program.elf || exit 1
-python3 -I tests/images.py "$work/games" build/program.elf || exit 1
+tests/program/build.sh build/program.elf && tests/program/build.sh build/update.elf -DUPDATE=1 || exit 1
+python3 -I tests/images.py "$work/games" build/program.elf build/update.elf "$work/extras" || exit 1
 command -v chdman > /dev/null && chdman createdvd -i "$work/games/Test Program (Europe).iso" -o "$work/games/packed.chd" > /dev/null 2>&1
 before=$(cd "$work/games" && find . | sort | xargs -d '\n' stat -c '%n %s %Y' | sha256sum)
 has() { [[ " $parts " == *" $1 "* ]]; }
@@ -76,6 +76,88 @@ without() { grep -q "$2" "$work/$1/data/log.txt" && bad "$1: \"$2\" in log.txt" 
 said() { grep -qx "$2" "$work/$1/data/memstick/result.txt" 2> /dev/null && ok || bad "$1: the program didn't say \"$2\": $(tr '\n' ',' < "$work/$1/data/memstick/result.txt" 2> /dev/null)"; }
 game="$work/games/Test Program (Europe).iso"
 saves="data/memstick/PSP/SAVEDATA/TEST000010000"
+
+# Downloadable content and updates that stay where they are
+unchanged=$(cd "$work/extras" && find . | sort | xargs -d '\n' stat -c '%n %s %Y' | sha256sum)
+has content && { passed=0 failed=0
+listed() { # PATH EXPRESSION EXPECTED [GAME]
+    timeout $((30 * slower)) "$program" content list "$work/extras/$1" ${4:+--game "$4"} > "$work/listed.json" 2> /dev/null
+    local got; got=$(json "$work/listed.json" "$2")
+    [ "$got" = "$3" ] && ok || bad "content list $1: $2 is $got, not $3"
+}
+all='[(x["kind"], x["title_id"], x["name"], x["whole"], x["fits"], x["why"]) for x in d]'
+listed folder "$all" "[('dlc', 'TEST00001', 'More Words', True, 'yes', '')]" "$game"
+listed folder/TEST00001 "d[0]['path'].endswith('/folder/TEST00001'), d[0]['fits'], d[0]['size'] > 5000" "(True, 'unknown', True)"
+listed words.pkg "$all" "[('dlc', 'TEST00001', 'Packed Words', True, 'yes', '')]" "$game"
+listed update.pkg "$all" "[('update', 'TEST00001', 'Update 01.01', True, 'yes', '')]" "$game"
+listed newer "$all" "[('update', 'TEST00001', 'Update 01.03', True, 'yes', '')]" "$game"
+listed older/PBOOT.PBP "$all" "[('update', 'TEST00001', 'Update 01.00', True, 'no', 'not-newer')]" "$game"
+listed other "$all" "[('update', 'TEST00009', 'Update 01.09', True, 'no', 'another-game')]" "$game"
+listed alone "$all" "[('dlc', 'TEST00001', 'KEY', True, 'yes', '')]" "$game"
+listed cut.pkg "$all" "[('dlc', 'TEST00001', '', False, 'unknown', '')]"
+for each in whole-game.pkg another-console.pkg noise.pkg nothing-here ../games; do listed $each 'd' '[]'; done
+listed . 'len(d)' 8
+"$program" content list "$work/extras" --game "$work/nowhere" > "$work/listed.json" 2> /dev/null; [ "$(json "$work/listed.json" 'd["error"]["code"]')" = missing ] && ok || bad "content for a game that isn't there"
+"$program" content nonsense "$work/extras" 2> /dev/null; [ $? = 2 ] && ok || bad "content takes nothing else"
+info ../extras '[x["name"] for x in d]' "['Homebrew']"
+info ../extras/newer 'd' '[]'
+info ../extras/newer/TEST00001/PBOOT.PBP 'd["error"]["code"]' not-psp; info ../extras/words.pkg 'd["error"]["code"]' not-psp
+listed folder/TEST00001/PARAM.PBP '[(x["title_id"], x["file"]) for x in d]' "[('TEST00001', 'TEST00001')]"; listed alone/KEY.EDAT '[x["file"] for x in d]' "['KEY.EDAT']"
+for each in folder/TEST00001 words.pkg; do
+    name=content-${each##*/}
+    play "$name" "$game" 0 --content "$work/extras/$each" --content "$work/extras/cut.pkg" --content "$work/nowhere" <<'S'
+30 press up
+60 shot @1.png
+70 save 1
+90 load 1
+100 press up
+130 quit
+S
+    read -r _ _ blue <<< "$(colour "$work/$name/1.png")"; [ "${blue:-0}" -gt 240 ] && ok || bad "$name isn't read"
+    [ "$(head -7 "$work/$name/data/memstick/result.txt" | tr '\n' ' ')" = "content 5000 read 3999 wrong 0 names 2 removed 0 written 0 new 10 " ] && ok || bad "$name: $(tr '\n' ',' < "$work/$name/data/memstick/result.txt")"
+    [ "$(tail -7 "$work/$name/data/memstick/result.txt" | head -3 | tr '\n' ' ')" = "content 5000 read 3999 wrong 0 " ] && ok || bad "$name after a state: $(tr '\n' ',' < "$work/$name/data/memstick/result.txt")"
+    [ "$(cd "$work/$name/data/memstick/PSP/GAME" && find . -type f)" = ./TEST00001/extra/new.bin ] && ok || bad "$name: more than what the game wrote is on the memory stick"
+    log "$name" "nothing at .*nowhere"; log "$name" "left out, as it is damaged"
+done
+# without the content the state still loads, and the game goes on; and what is on the memory stick comes first
+DATA=$work/content-words.pkg/data play content-away "$game" 0 <<'S'
+30 load 1
+40 press up
+70 shot @1.png
+80 quit
+S
+[ -s "$work/content-away/1.png" ] && ok || bad "a state whose content is away"
+mkdir -p "$work/first/PSP/GAME/TEST00001/extra" "$work/content-first/data"; echo own > "$work/first/PSP/GAME/TEST00001/extra/WORDS.BIN"; mv "$work/first" "$work/content-first/data/memstick"
+play content-first "$game" 0 --content "$work/extras/words.pkg" <<< "30 press up
+60 quit"
+said content-first "content 4"
+# updates: the newest that fits starts instead of the disc's program, with the content of others
+play update-newest "$game" 0 --content "$work/extras" <<< "30 press up
+60 quit"
+said update-newest "update 1"; said update-newest "read 3999"; log update-newest "used where it is: .*/newer/TEST00001"
+play update-packed "$game" 0 --content "$work/extras/update.pkg" <<< "30 press square
+100 save 1
+130 quit"
+said update-packed "update 1"; said update-packed "saved 0"
+[ -s "$work/update-packed/$saves/DATA.BIN" ] && [ ! -e "$work/update-packed/data/memstick/PSP/GAME/TEST00001/PBOOT.PBP" ] && ok || bad "an update's save, or it was copied"
+DATA=$work/update-packed/data play update-away "$game" 0 <<< "30 load 1
+60 shot @1.png
+70 press triangle
+150 quit"
+read -r red _ _ <<< "$(colour "$work/update-away/1.png")"; [ "${red:-0}" -gt 240 ] && ok || bad "a state whose update is away"
+# one file of its own; and an update that isn't needed, with content beside it
+play update-file "$game" 0 --content "$work/extras/newer/TEST00001/PBOOT.PBP" --content "$work/extras/alone/KEY.EDAT" <<< "30 press square
+90 quit"
+said update-file "update 1"; grep -q 'used where it is: .*KEY.EDAT' "$work/update-file/data/log.txt" && ok || bad "a file of content by itself"
+mkdir -p "$work/beside/TEST00001"; cp -r "$work/extras/older/PBOOT.PBP" "$work/extras/folder/TEST00001/extra" "$work/beside/TEST00001"
+play update-beside "$game" 0 --content "$work/beside" <<< "30 press up
+90 quit"
+said update-beside "content 5000"; ! grep -q 'update 1' "$work/update-beside/data/memstick/result.txt" && ok || bad "an update that is no newer was used"
+play update-unfit "$game" 0 --content "$work/extras/older" --content "$work/extras/other" <<< "30 press square
+100 quit"
+grep -q update "$work/update-unfit/data/memstick/result.txt" && bad "an update that doesn't fit was used" || ok
+log update-unfit "the game is as new"; log update-unfit "belongs to another game"
+echo "$passed $failed" > "$work/content.count"; } > "$work/content.log" 2>&1 &
 
 has plays && { passed=0 failed=0
 play starts "$game" 0 --title "A Game" <<'S'
@@ -452,6 +534,7 @@ fi
 echo "$passed $failed" > "$work/together.count" ) > "$work/together.log" 2>&1
 
 [ "$(cd "$work/games" && find . | sort | xargs -d '\n' stat -c '%n %s %Y' | sha256sum)" = "$before" ] && ok || bad "something in the games' folders has changed"
+[ "$(cd "$work/extras" && find . | sort | xargs -d '\n' stat -c '%n %s %Y' | sha256sum)" = "$unchanged" ] && ok || bad "something in the content's folders has changed"
 for each in $parts; do
     [ $each != files ] || continue
     cat "$work/$each.log"

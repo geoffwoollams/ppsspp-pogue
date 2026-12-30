@@ -1,0 +1,471 @@
+diff --git a/Core/FileSystems/DirectoryFileSystem.cpp b/Core/FileSystems/DirectoryFileSystem.cpp
+index 3fccc534f4..b18c3baa5a 100644
+--- a/Core/FileSystems/DirectoryFileSystem.cpp
++++ b/Core/FileSystems/DirectoryFileSystem.cpp
+@@ -36,6 +36,7 @@
+ #include "Core/HW/MemoryStick.h"
+ #include "Core/CoreTiming.h"
+ #include "Core/System.h"
++#include "Core/Config.h"
+ #include "Core/Replay.h"
+ #include "Core/Reporting.h"
+ #include "Core/ELF/ParamSFO.h"
+@@ -153,6 +154,27 @@ static bool FixPathCaseStripPSP(const Path &basePath, std::string &path, FixPath
+ 	return FixPathCase(basePath, path, behavior);
+ }
+ 
++// The player's own content under this path, where the memory stick itself has nothing there (see LooseContent.h).
++static const LooseEntry *FindLooseOnly(const Path &basePath, std::string_view path, FileSystemFlags flags) {
++	const LooseEntry *loose = basePath == g_Config.memStickDirectory ? FindLoose(path) : nullptr;
++	if (!loose) {
++		return nullptr;
++	}
++	std::string real(path);
++	const bool there = FixPathCaseStripPSP(basePath, real, FPC_FILE_MUST_EXIST, flags) && File::Exists(DirectoryFileHandle(DirectoryFileHandle::SKIP_REPLAY, flags).GetLocalPath(basePath, real));
++	return there ? nullptr : loose;
++}
++
++static void LooseToInfo(const LooseEntry &loose, PSPFileInfo *info) {
++	info->exists = true;
++	info->type = loose.directory ? FILETYPE_DIRECTORY : FILETYPE_NORMAL;
++	info->size = loose.size;
++	info->access = loose.directory ? 0777 : 0664;
++	localtime_r(&loose.time, &info->atime);
++	localtime_r(&loose.time, &info->ctime);
++	localtime_r(&loose.time, &info->mtime);
++}
++
+ bool DirectoryFileHandle::Open(const Path &basePath, std::string &fileName, FileAccess access, u32 &error) {
+ 	error = 0;
+ 
+@@ -161,6 +183,32 @@ bool DirectoryFileHandle::Open(const Path &basePath, std::string &fileName, File
+ 		return false;
+ 	}
+ 
++	if (const LooseEntry *loose = access != FILEACCESS_NONE ? FindLooseOnly(basePath, fileName, fileSystemFlags_) : nullptr) {
++		if ((access & FILEACCESS_CREATE) && (access & FILEACCESS_EXCL)) {
++			error = SCE_KERNEL_ERROR_ERRNO_FILE_ALREADY_EXISTS;
++			return false;
++		}
++		// It is only read. One that is written from its start on is a new one, on the memory stick.
++		if (!(access & FILEACCESS_WRITE)) {
++			loose_ = OpenLoose(*loose);
++			error = loose_ ? 0 : SCE_KERNEL_ERROR_ERRNO_FILE_NOT_FOUND;
++			return loose_ != nullptr;
++		}
++		if (loose->directory || !(access & FILEACCESS_TRUNCATE) || !(access & FILEACCESS_CREATE)) {
++			error = SCE_KERNEL_ERROR_ERRNO_READ_ONLY;
++			return false;
++		}
++	}
++	if (access & FILEACCESS_CREATE) {
++		const std::string folder = fileName.substr(0, fileName.find_last_of('/') == fileName.npos ? 0 : fileName.find_last_of('/'));
++		if (const LooseEntry *loose = FindLooseOnly(basePath, folder, fileSystemFlags_); loose && loose->directory) {
++			std::string real = folder;
++			if (FixPathCaseStripPSP(basePath, real, FPC_PARTIAL_ALLOWED, fileSystemFlags_)) {
++				File::CreateFullPath(GetLocalPath(basePath, real));
++			}
++		}
++	}
++
+ 	if (fileSystemFlags_ & FileSystemFlags::CASE_SENSITIVE) {
+ 		if (access & (FILEACCESS_APPEND | FILEACCESS_CREATE | FILEACCESS_WRITE)) {
+ 			DEBUG_LOG(Log::FileSystem, "Checking case for path %s", fileName.c_str());
+@@ -391,6 +439,9 @@ bool DirectoryFileHandle::Open(const Path &basePath, std::string &fileName, File
+ 
+ size_t DirectoryFileHandle::Read(u8* pointer, s64 size)
+ {
++	if (loose_) {
++		return loose_->Read(pointer, size);
++	}
+ 	size_t bytesRead = 0;
+ 	if (needsTrunc_ != -1) {
+ 		// If the file was marked to be truncated, pretend there's nothing.
+@@ -417,6 +468,9 @@ size_t DirectoryFileHandle::Read(u8* pointer, s64 size)
+ 
+ size_t DirectoryFileHandle::Write(const u8* pointer, s64 size)
+ {
++	if (loose_) {
++		return 0;
++	}
+ 	size_t bytesWritten = 0;
+ 	bool diskFull = false;
+ 
+@@ -473,6 +527,9 @@ size_t DirectoryFileHandle::Write(const u8* pointer, s64 size)
+ 
+ size_t DirectoryFileHandle::Seek(s64 position, FileMove type)
+ {
++	if (loose_) {
++		return loose_->Seek(position, type);
++	}
+ 	if (needsTrunc_ != -1) {
+ 		// If the file is "currently truncated" move to the end based on that position.
+ 		// The actual, underlying file hasn't been truncated (yet.)
+@@ -520,6 +577,10 @@ size_t DirectoryFileHandle::Seek(s64 position, FileMove type)
+ }
+ 
+ void DirectoryFileHandle::Close() {
++	if (loose_) {
++		loose_.reset();
++		return;
++	}
+ 	if (needsTrunc_ != -1) {
+ #ifdef HAVE_LIBRETRO_VFS
+ 		if (filestream_truncate(hFile, needsTrunc_) != 0) {
+@@ -873,6 +934,11 @@ PSPFileInfo DirectoryFileSystem::GetFileInfo(std::string filename) {
+ 	PSPFileInfo x;
+ 	x.name = filename;
+ 
++	if (const LooseEntry *loose = FindLooseOnly(basePath, filename, this->flags)) {
++		LooseToInfo(*loose, &x);
++		return ReplayApplyDiskFileInfo(x, CoreTiming::GetGlobalTimeUs());
++	}
++
+ 	File::FileInfo info;
+ 	Path fullName = GetLocalPath(filename);
+ 	if (!File::GetFileInfo(fullName, &info)) {
+@@ -1025,6 +1091,18 @@ std::vector<PSPFileInfo> DirectoryFileSystem::GetDirListing(std::string_view pat
+ 		}
+ 	}
+ 
++	const LooseEntry *loose = basePath == g_Config.memStickDirectory ? FindLoose(path) : nullptr;
++	if (!success && loose && loose->directory) {
++		for (const char *name : { ".", ".." }) {
++			PSPFileInfo entry;
++			LooseToInfo(*loose, &entry);
++			entry.name = name;
++			entry.size = !strcmp(name, "..") ? 4096 : 0;
++			myVector.push_back(entry);
++		}
++		success = true;
++	}
++
+ 	if (!success) {
+ 		if (exists)
+ 			*exists = false;
+@@ -1081,6 +1159,17 @@ std::vector<PSPFileInfo> DirectoryFileSystem::GetDirListing(std::string_view pat
+ 		myVector.push_back(entry);
+ 	}
+ 
++	if (loose && loose->directory) {
++		for (const LooseEntry *each : ListLoose(path)) {
++			PSPFileInfo entry;
++			LooseToInfo(*each, &entry);
++			entry.name = Flags() & FileSystemFlags::SIMULATE_FAT32 ? SimulateVFATBug(each->name) : each->name;
++			if (std::none_of(myVector.begin(), myVector.end(), [&](const PSPFileInfo &real) { return equalsNoCase(real.name, entry.name); })) {
++				myVector.push_back(entry);
++			}
++		}
++	}
++
+ 	if (this->flags & FileSystemFlags::STRIP_PSP) {
+ 		if (path == "/") {
+ 			// Artificially add the /PSP directory to the root listing.
+diff --git a/Core/FileSystems/DirectoryFileSystem.h b/Core/FileSystems/DirectoryFileSystem.h
+index da4f5cc712..fabe184a09 100644
+--- a/Core/FileSystems/DirectoryFileSystem.h
++++ b/Core/FileSystems/DirectoryFileSystem.h
+@@ -20,9 +20,11 @@
+ // TODO: Remove the Windows-specific code, FILE is fine there too.
+ 
+ #include <map>
++#include <memory>
+ 
+ #include "Common/File/Path.h"
+ #include "Core/FileSystems/FileSystem.h"
++#include "Core/FileSystems/LooseContent.h"
+ 
+ #if defined(_WIN32) && !defined(HAVE_LIBRETRO_VFS)
+ typedef void * HANDLE;
+@@ -41,6 +43,7 @@ struct DirectoryFileHandle {
+ #else
+ 	int hFile = -1;
+ #endif
++	std::shared_ptr<LooseFile> loose_;  // Open instead of hFile.
+ 	s64 needsTrunc_ = -1;
+ 	bool replay_ = true;
+ 	bool inGameDir_ = false;
+diff --git a/Core/FileSystems/LooseContent.cpp b/Core/FileSystems/LooseContent.cpp
+new file mode 100644
+index 0000000000..8cc067cae8
+--- /dev/null
++++ b/Core/FileSystems/LooseContent.cpp
+@@ -0,0 +1,226 @@
++// Part of ppsspp-pogue, for PPSSPP. Under the GNU General Public License, version 2.0 or later versions.
++
++#include "Core/FileSystems/LooseContent.h"
++
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#include <algorithm>
++#include <map>
++
++#include "Common/File/FileUtil.h"
++#include "Common/StringUtils.h"
++#include "Core/Loaders.h"
++#include "Core/Util/PkgUnpack.h"
++
++static constexpr size_t MOST_FILES = 100000;
++static constexpr int DEEPEST = 16;
++
++struct LoosePackage {
++	std::unique_ptr<FileLoader> loader;
++	PkgReader reader;
++};
++
++static std::map<std::string, LooseEntry> g_entries;  // By the path in lower case.
++static std::vector<std::shared_ptr<LoosePackage>> g_packages;
++
++static std::string Key(std::string_view path) {
++	std::string key;
++	for (const char c : path) {
++		if (c == '/' && (key.empty() || key.back() == '/')) {
++			continue;
++		}
++		key += c >= 'A' && c <= 'Z' ? (char)(c + 'a' - 'A') : c;
++	}
++	while (!key.empty() && key.back() == '/') {
++		key.pop_back();
++	}
++	return key;
++}
++
++size_t LooseFile::Read(u8 *data, s64 length) {
++	if (pos_ >= size || length <= 0) {
++		return 0;
++	}
++	const size_t got = ReadAt(pos_, (size_t)std::min(length, size - pos_), data);
++	pos_ += got;
++	return got;
++}
++
++size_t LooseFile::Seek(s64 position, FileMove type) {
++	const s64 to = position + (type == FILEMOVE_CURRENT ? pos_ : type == FILEMOVE_END ? size : 0);
++	if (to < 0) {
++		return (size_t)-1;
++	}
++	pos_ = to;
++	return (size_t)to;
++}
++
++namespace {
++
++class PlainFile : public LooseFile {
++public:
++	PlainFile(int fd, s64 length) : fd_(fd) { size = length; }
++	~PlainFile() { close(fd_); }
++	size_t ReadAt(s64 offset, size_t length, u8 *data) override {
++		size_t done = 0;
++		while (done < length) {
++			const ssize_t got = pread(fd_, data + done, length - done, offset + (s64)done);
++			if (got <= 0) {
++				break;
++			}
++			done += (size_t)got;
++		}
++		return done;
++	}
++private:
++	int fd_;
++};
++
++class PackedFile : public LooseFile {
++public:
++	PackedFile(std::shared_ptr<LoosePackage> package, size_t item) : package_(std::move(package)), item_(item) {
++		size = (s64)package_->reader.Info().items[item].dataSize;
++	}
++	size_t ReadAt(s64 offset, size_t length, u8 *data) override {
++		return package_->reader.ReadItemData(package_->reader.Info().items[item_], (u64)offset, length, data) ? length : 0;
++	}
++private:
++	std::shared_ptr<LoosePackage> package_;
++	size_t item_;
++};
++
++}  // namespace
++
++void ClearLooseContent() {
++	g_entries.clear();
++	g_packages.clear();
++}
++
++// With the folders it is in.
++static void Put(const std::string &path, LooseEntry entry) {
++	for (size_t slash = path.find('/'); slash != path.npos; slash = path.find('/', slash + 1)) {
++		const std::string folder = path.substr(0, slash);
++		LooseEntry above;
++		above.name = folder.substr(folder.rfind('/') + 1);
++		above.directory = true;
++		above.time = entry.time;
++		g_entries.emplace(Key(folder), above);
++	}
++	entry.name = path.substr(path.rfind('/') + 1);
++	g_entries.emplace(Key(path), std::move(entry));
++}
++
++static bool PutFolder(const Path &path, const std::string &to, int depth) {
++	std::vector<File::FileInfo> files;
++	if (!File::GetFilesInDir(path, &files)) {
++		return false;
++	}
++	for (const File::FileInfo &file : files) {
++		if (g_entries.size() >= MOST_FILES) {
++			return false;
++		}
++		LooseEntry entry;
++		entry.directory = file.isDirectory;
++		entry.size = file.isDirectory ? 0 : (s64)file.size;
++		entry.time = (time_t)file.mtime;
++		entry.path = file.fullName;
++		Put(to + "/" + file.name, entry);
++		if (file.isDirectory && depth < DEEPEST && !PutFolder(file.fullName, to + "/" + file.name, depth + 1)) {
++			return false;
++		}
++	}
++	return true;
++}
++
++bool AddLooseContent(const Path &path, const std::string &id, std::string *error) {
++	const std::string to = "PSP/GAME/" + id;
++	if (File::IsDirectory(path)) {
++		if (!PutFolder(path, to, 0)) {
++			*error = "it can't be read, or is too much";
++			return false;
++		}
++		return true;
++	}
++	File::FileInfo about;
++	if (!File::GetFileInfo(path, &about)) {
++		*error = "it can't be read";
++		return false;
++	}
++	if (path.GetFileExtension() != ".pkg") {
++		LooseEntry entry;
++		entry.directory = false;
++		entry.size = (s64)about.size;
++		entry.time = (time_t)about.mtime;
++		entry.path = path;
++		Put(to + "/" + path.GetFilename(), entry);
++		return true;
++	}
++	auto package = std::make_shared<LoosePackage>();
++	package->loader.reset(ConstructFileLoader(path));
++	if (!package->reader.Open(package->loader.get(), error)) {
++		return false;
++	}
++	const std::vector<PkgItem> &items = package->reader.Info().items;
++	for (size_t i = 0; i < items.size() && g_entries.size() < MOST_FILES; i++) {
++		const std::string name = PkgItemInstallPath(items[i]);
++		if (name.empty()) {
++			continue;
++		}
++		LooseEntry entry;
++		entry.directory = items[i].IsDirectory();
++		entry.size = entry.directory ? 0 : (s64)items[i].dataSize;
++		entry.time = (time_t)about.mtime;
++		entry.path = path;
++		entry.package = (int)g_packages.size();
++		entry.item = i;
++		Put(to + "/" + name, entry);
++	}
++	g_packages.push_back(std::move(package));
++	return true;
++}
++
++const LooseEntry *FindLoose(std::string_view path) {
++	if (g_entries.empty()) {
++		return nullptr;
++	}
++	const auto found = g_entries.find(Key(path));
++	return found == g_entries.end() ? nullptr : &found->second;
++}
++
++std::vector<const LooseEntry *> ListLoose(std::string_view path) {
++	std::vector<const LooseEntry *> inside;
++	if (g_entries.empty()) {
++		return inside;
++	}
++	std::string folder = Key(path);
++	if (!folder.empty()) {
++		folder += '/';
++	}
++	for (auto entry = g_entries.lower_bound(folder); entry != g_entries.end() && startsWith(entry->first, folder); ++entry) {
++		if (entry->first.find('/', folder.size()) == std::string::npos) {
++			inside.push_back(&entry->second);
++		}
++	}
++	return inside;
++}
++
++std::shared_ptr<LooseFile> OpenLoose(const LooseEntry &entry) {
++	if (entry.directory) {
++		return nullptr;
++	}
++	if (entry.package >= 0) {
++		return std::make_shared<PackedFile>(g_packages[entry.package], entry.item);
++	}
++	const int fd = open(entry.path.c_str(), O_RDONLY | O_CLOEXEC);
++	struct stat about;
++	if (fd < 0) {
++		return nullptr;
++	}
++	if (fstat(fd, &about) != 0 || !S_ISREG(about.st_mode)) {
++		close(fd);
++		return nullptr;
++	}
++	return std::make_shared<PlainFile>(fd, (s64)about.st_size);
++}
+diff --git a/Core/FileSystems/LooseContent.h b/Core/FileSystems/LooseContent.h
+new file mode 100644
+index 0000000000..dab44c2029
+--- /dev/null
++++ b/Core/FileSystems/LooseContent.h
+@@ -0,0 +1,46 @@
++// Part of ppsspp-pogue, for PPSSPP. Under the GNU General Public License, version 2.0 or later versions.
++
++// A game's downloadable content and updates that stay where the player has them: in a folder as the memory stick has it, or in a
++// .pkg. They are in PSP/GAME/<ID> for the game, and are only read. What is on the memory stick itself comes first.
++
++#pragma once
++
++#include <memory>
++#include <string>
++#include <string_view>
++#include <vector>
++
++#include "Common/CommonTypes.h"
++#include "Common/File/Path.h"
++#include "Core/FileSystems/FileSystem.h"
++
++struct LooseEntry {
++	std::string name;
++	bool directory = false;
++	s64 size = 0;
++	time_t time = 0;
++	Path path;           // The file, or the package it is in.
++	int package = -1;
++	size_t item = 0;     // Which one of the package's.
++};
++
++class LooseFile {
++public:
++	virtual ~LooseFile() {}
++	virtual size_t ReadAt(s64 offset, size_t size, u8 *data) = 0;
++	size_t Read(u8 *data, s64 size);
++	size_t Seek(s64 position, FileMove type);
++
++	s64 size = 0;
++private:
++	s64 pos_ = 0;
++};
++
++// Before a game starts. Of files with the same name the one added first counts.
++void ClearLooseContent();
++bool AddLooseContent(const Path &path, const std::string &id, std::string *error);
++
++// By the path on the memory stick, in any case.
++const LooseEntry *FindLoose(std::string_view path);
++std::vector<const LooseEntry *> ListLoose(std::string_view path);
++std::shared_ptr<LooseFile> OpenLoose(const LooseEntry &entry);

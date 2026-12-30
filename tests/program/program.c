@@ -1,6 +1,6 @@
 // The console's program the tests run. The screen has one colour: red always, green counts, and blue says how it goes.
 // Square saves the count, triangle loads it, circle plays with others beside it, L draws a letter, R ends the program,
-// select jumps to where there is nothing, start lets the graphics chip draw, and opens a message until circle closes it.
+// up reads its downloadable content, select jumps to where there is nothing, start lets the graphics chip draw, and opens a message until circle closes it.
 // What it finds is in ms0:/result.txt.
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -15,7 +15,9 @@ LIBRARY("sceDisplay")
 FUNCTION(sceDisplaySetMode, 0x0E20F177) FUNCTION(sceDisplaySetFrameBuf, 0x289D82FE) FUNCTION(sceDisplayWaitVblankStart, 0x984C27E7) END
 LIBRARY("sceCtrl") FUNCTION(sceCtrlPeekBufferPositive, 0x3A622550) END
 LIBRARY("IoFileMgrForUser")
-FUNCTION(sceIoOpen, 0x109F50BC) FUNCTION(sceIoWrite, 0x42EC03AC) FUNCTION(sceIoClose, 0x810C4BC3) END
+FUNCTION(sceIoOpen, 0x109F50BC) FUNCTION(sceIoWrite, 0x42EC03AC) FUNCTION(sceIoClose, 0x810C4BC3) FUNCTION(sceIoRead, 0x6A638D83)
+FUNCTION(sceIoLseek32, 0x68963324) FUNCTION(sceIoRemove, 0xF27A9C51) FUNCTION(sceIoDopen, 0xB29DDF9C) FUNCTION(sceIoDread, 0xE3EB004C)
+FUNCTION(sceIoDclose, 0xEB092469) END
 LIBRARY("LoadExecForUser") FUNCTION(sceKernelExitGame, 0x05572A5F) END
 LIBRARY("ThreadManForUser") FUNCTION(sceKernelDelayThread, 0xCEADEB47) END
 LIBRARY("sceUtility")
@@ -35,6 +37,7 @@ LIBRARY("sceLibFont")
 FUNCTION(sceFontNewLib, 0x67F17ED7) FUNCTION(sceFontOpen, 0xA834319D) FUNCTION(sceFontGetCharInfo, 0xDCC80C2F) FUNCTION(sceFontGetCharGlyphImage, 0x980F4895)
 FUNCTION(sceFontGetNumFontList, 0x27F6E642) FUNCTION(sceFontClose, 0x3AEA8CB6) END
 int sceDisplaySetMode(int, int, int), sceDisplaySetFrameBuf(void*, int, int, int), sceDisplayWaitVblankStart(void), sceCtrlPeekBufferPositive(void*, int);
+int sceIoRead(int, void*, int), sceIoLseek32(int, int, int), sceIoRemove(const char*), sceIoDopen(const char*), sceIoDread(int, void*), sceIoDclose(int);
 int sceIoOpen(const char*, int, int), sceIoWrite(int, const void*, int), sceIoClose(int), sceKernelExitGame(void), sceKernelDelayThread(int);
 int sceUtilitySavedataInitStart(void*), sceUtilitySavedataGetStatus(void), sceUtilitySavedataUpdate(int), sceUtilitySavedataShutdownStart(void);
 int sceUtilityMsgDialogInitStart(void*), sceUtilityMsgDialogGetStatus(void), sceUtilityMsgDialogUpdate(int), sceUtilityMsgDialogShutdownStart(void);
@@ -125,6 +128,33 @@ static void saving(int mode)
   }
   say(mode ? "saved" : "loaded", save.result);
   if (!mode && !save.result && data[1] == ~data[0]) count = data[0], blue = 255;
+}
+
+// Its downloadable content: 5000 bytes that count by seven, in a folder that has other things too
+#define CONTENT "ms0:/PSP/GAME/TEST00001"
+static int content;
+static void look(void)
+{
+  static u8 data[8192];
+  static struct { u32 mode, attributes, size; u8 rest[76]; char name[256]; void* own; u32 more; } entry __attribute__((aligned(16)));
+  if (!content) content = sceIoOpen(CONTENT "/extra/words.bin", 1, 0777);
+  say("content", content > 0 ? sceIoLseek32(content, 0, 2) : -1);
+  int wrong = 0;
+  sceIoLseek32(content, 1001, 0);
+  const int got = content > 0 ? sceIoRead(content, data, sizeof data) : -1;
+  for (int i = 0; i < got; ++i) wrong += data[i] != (u8)((i + 1001) * 7);
+  say("read", got), say("wrong", wrong);
+  int names = 0, folder = sceIoDopen(CONTENT);
+  while (folder > 0 && memset(&entry, 0, sizeof entry) && sceIoDread(folder, &entry) > 0) names += entry.name[0] != '.';
+  if (folder > 0) sceIoDclose(folder);
+  say("names", names);
+  say("removed", sceIoRemove(CONTENT "/extra/words.bin") >= 0);
+  const int file = sceIoOpen(CONTENT "/extra/words.bin", 2, 0777);
+  say("written", file >= 0);
+  const int new = sceIoOpen(CONTENT "/extra/new.bin", 0x602, 0777);
+  say("new", new > 0 ? sceIoWrite(new, data, 10) : -1);
+  sceIoClose(new);
+  if (got == 3999 && !wrong) blue = 255;
 }
 
 // The whole screen in green, drawn by the graphics chip in its own memory, with a message in letters of several languages over it
@@ -315,6 +345,9 @@ static void together(void)
 __attribute__((section(".text.start"))) void start(void)
 {
   sceDisplaySetMode(0, 480, 272);
+#ifdef UPDATE
+  say("update", UPDATE);
+#endif
   for (;;)
   {
     frame();
@@ -323,6 +356,7 @@ __attribute__((section(".text.start"))) void start(void)
     if (pressed & 0x1000) saving(0);
     if (pressed & 0x2000) together();
     if (pressed & 0x100) letter();
+    if (pressed & 0x10) look();
     if (pressed & 8) message();
     if (pressed & 0x200) sceKernelExitGame();
     if (pressed & 1) ((void (*)(void))0x0BADC0DC)();

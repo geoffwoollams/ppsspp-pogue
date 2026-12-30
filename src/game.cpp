@@ -1,6 +1,7 @@
 #include "game.h"
 
 #include "audio.h"
+#include "content.h"
 #include "core.h"
 #include "games.h"
 #include "graphics.h"
@@ -543,6 +544,7 @@ int Play(const Launch& launch)
   if (waited) Log("the game was still ending: waited %d ms for it", waited);
   saves::Open(game.id);
   if (game.homebrew && !Install(&game)) return Fail("data-folder", "the game can't be copied to " + DataFolder().string());
+  UseContent(launch.content, game);
   r.name = !launch.title.empty() ? launch.title : game.name;
 
   watch::Start();

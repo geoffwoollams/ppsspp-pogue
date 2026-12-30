@@ -16,6 +16,7 @@ struct Game
   std::string name, id; // the id is made from the name and path where the game has none of its own
   std::string region;  // Europe, America, Japan, Asia, Korea or empty
   std::string version;
+  std::string app_version; // of its program, which an update has a newer one of
   std::vector<uint8_t> icon, background; // PNG
   bool homebrew = false; // a program with files beside it, which it may change
 };

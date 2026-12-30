@@ -9,6 +9,7 @@ struct Launch
 {
   std::string path, title;
   bool windowed = false;
+  std::vector<std::string> content; // paths of downloadable content and updates to use from where they are
 };
 
 // Returns the exit status

@@ -1,5 +1,6 @@
 // ppsspp-pogue: PPSSPP's PSP core in a window of its own, for Pogue to run games with.
 #include "common.h"
+#include "content.h"
 #include "game.h"
 #include "games.h"
 #include "graphics.h"
@@ -30,10 +31,13 @@ static constexpr char USAGE[] =
   "  ppsspp-pogue saves PATH                  where the game's saves are in the data folder, as JSON\n"
   "  ppsspp-pogue settings                    what --set takes, as JSON\n"
   "  ppsspp-pogue controllers                 the controllers plugged in, as JSON\n"
+  "  ppsspp-pogue content list PATH [--game GAME]\n"
+  "                                           the downloadable content and updates at PATH, as JSON\n"
   "  ppsspp-pogue launch PATH [OPTION...]     runs a game until it is closed\n"
   "      --title NAME         the window's title\n"
   "      --player DEVICE=1    a controller's id, or keyboard: whose it is\n"
   "      --only-players       this copy ignores all other devices, the keyboard and mouse included\n"
+  "      --content PATH       downloadable content or an update, used from where it is; more than one can be given\n"
   "      --windowed           starts in a window rather than full screen\n"
   "      --set NAME=VALUE     a setting\n"
   "  ppsspp-pogue version\n"
@@ -294,6 +298,11 @@ static int Main(int argc, char** argv)
 {
   if (argc < 2) return Usage();
   const std::string command = argv[1];
+  if (command == "content")
+  {
+    const int status = Content(std::vector<std::string>(argv + 2, argv + argc));
+    return status < 0 ? Usage() : status;
+  }
   Launch launch;
   std::vector<std::string> rest;
   std::string wrong, icons;
@@ -319,6 +328,7 @@ static int Main(int argc, char** argv)
     const std::string value = argv[i];
     if (arg == "--title") launch.title = value;
     else if (arg == "--icons") icons = value;
+    else if (arg == "--content") launch.content.push_back(value);
     else if (arg == "--player")
     {
       if (!AddPlayer(value)) return Fail("bad-player", "--player takes DEVICE=N, with N 1, as the console has one player, not " + value);

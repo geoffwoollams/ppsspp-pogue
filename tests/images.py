@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Make what tests/run.sh plays and looks at: games around tests/program, and files that are none. usage: images.py FOLDER PROGRAM.elf"""
-import pathlib, struct, sys, zlib
+"""Make what tests/run.sh plays and looks at: games around tests/program, and files that are none. With UPDATE.elf
+also downloadable content and updates, in FOLDER beside it. usage: images.py FOLDER PROGRAM.elf [UPDATE.elf CONTENT-FOLDER]"""
+import pathlib, re, struct, subprocess, sys, zlib
 
 out, elf = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]).read_bytes()
 SECTOR = 2048
@@ -104,7 +105,7 @@ def put(name, data):
 
 
 icon, back = png(144, 80, (250, 40, 30)), png(480, 272, (20, 40, 200))
-param = sfo(CATEGORY="UG", DISC_ID="TEST00001", DISC_VERSION="1.02", TITLE="Test Program", PSP_SYSTEM_VER="6.60", BOOTABLE=1)
+param = sfo(CATEGORY="UG", DISC_ID="TEST00001", DISC_VERSION="1.02", TITLE="Test Program", PSP_SYSTEM_VER="6.60", BOOTABLE=1, APP_VER="01.00")
 disc = iso({"PSP_GAME": {"PARAM.SFO": param, "ICON0.PNG": icon, "PIC1.PNG": back, "SYSDIR": {"EBOOT.BIN": elf, "BOOT.BIN": elf}}, "UMD_DATA.BIN": b"TEST-00001|0123456789ABCDEF|0001|G"})
 put("Test Program (Europe).iso", disc)
 put("packed.cso", cso(disc))
@@ -125,3 +126,43 @@ put("odd/psx.iso", iso({"SYSTEM.CNF": b"BOOT = cdrom:\\TEST_000.00;1\r\n"}, b"PL
 put("odd/no-program.iso", iso({"PSP_GAME": {"PARAM.SFO": param, "SYSDIR": {"EBOOT.BIN": b"nothing"}}}))
 put("odd/text.txt", b"not a game")
 (out / "odd/nothing").mkdir(exist_ok=True)
+
+
+def package(kind, title, files, **about):
+    """A .pkg as the PlayStation Store had them, for the PSP: its table, names and files are encrypted"""
+    source = (pathlib.Path(__file__).parent.parent / "upstream/ppsspp/Core/Util/PkgUnpack.cpp").read_text()
+    keys = {name: bytes(int(x, 16) for x in re.findall("0x(..)", re.search(name + r"\[16\] = \{(.*?)\}", source, re.S)[1])) for name in ("PKG_PSP_KEY",)}
+    start = b"TESTTESTTESTTEST"
+    files = {"PARAM.SFO": sfo(CATEGORY="PP", TITLE=title, TITLE_ID="TEST00001"), "USRDIR": None, "USRDIR/CONTENT": None, **{"USRDIR/CONTENT/" + name: data for name, data in files.items()}}
+    pad = lambda data: data + bytes(-len(data) % 16)
+    table, names, body, at = b"", b"", b"", 32 * len(files) + sum(len(pad(name.encode())) for name in files)
+    for name, data in files.items():
+        what = data or b""
+        table += struct.pack(">IIQQBxxBI", 32 * len(files) + len(names), len(name), at + len(body), len(what), 0x90, 4 if data is None else 3, 0)
+        names, body = names + pad(name.encode()), body + pad(what)
+    plain = table + names + body
+    secret = subprocess.run(["openssl", "enc", "-aes-128-ctr", "-nopad", "-K", keys["PKG_PSP_KEY"].hex(), "-iv", start.hex()], input=plain, stdout=subprocess.PIPE, check=True).stdout
+    extra = struct.pack(">III", 2, 4, kind) + struct.pack(">II", 6, 12) + b"TEST00001".ljust(12, b"\0")
+    header = struct.pack(">4sHHIIIIQQQ", b"\x7fPKG", 0x8000, 2, 0x100, 2, 0xC0, len(files), 0x140 + len(secret), 0x140, len(secret)) + b"XX0000-TEST00001_00-TESTCONTENT00001".ljust(0x40, b"\0") + start
+    return (header.ljust(0xE7, b"\0") + b"\1").ljust(0x100, b"\0") + extra.ljust(0x40, b"\0") + secret
+
+
+if len(sys.argv) > 4:
+    new = pathlib.Path(sys.argv[3]).read_bytes()
+    out = pathlib.Path(sys.argv[4])
+    words = bytes(i * 7 % 256 for i in range(5000))
+    update = lambda version, game="TEST00001": pbp(sfo(CATEGORY="PG", DISC_ID=game, DISC_VERSION="1.02", APP_VER=version, PBOOT_TITLE="Update " + version, TITLE="Test Program", PSP_SYSTEM_VER="6.60", BOOTABLE=1), icon, b"", b"", b"", b"", new, b"")
+    edat = lambda game: b"\0PSPEDAT" + bytes(8) + f"XX0000-{game}_00-TESTCONTENT00001".encode().ljust(0x30, b"\0") + bytes(200)
+    put("folder/TEST00001/extra/words.bin", words)
+    put("folder/TEST00001/PARAM.PBP", pbp(sfo(CATEGORY="MG", DISC_ID="TEST00001", TITLE="More Words"), icon, b"", b"", b"", b"", b"", b""))
+    put("words.pkg", package(7, "Packed Words", {"extra": None, "extra/words.bin": words, "KEY.EDAT": edat("TEST00001")}))
+    put("update.pkg", package(7, "Test Program", {"PBOOT.PBP": update("01.01")}))
+    put("newer/TEST00001/PBOOT.PBP", update("01.03"))
+    put("older/PBOOT.PBP", update("01.00"))
+    put("other/PBOOT.PBP", update("01.09", "TEST00009"))
+    put("alone/KEY.EDAT", edat("TEST00001"))
+    put("alone/beside.pbp", pbp(home, icon, b"", b"", back, b"", elf, b""))
+    put("cut.pkg", package(7, "Packed Words", {"extra/words.bin": words})[:-3000])
+    put("whole-game.pkg", package(7, "A Game", {"EBOOT.PBP": update("01.00")}))
+    put("another-console.pkg", package(4, "Another Console", {"extra/words.bin": words}))
+    put("noise.pkg", b"\x7fPKG" + bytes((i * 31) % 256 for i in range(9000)))

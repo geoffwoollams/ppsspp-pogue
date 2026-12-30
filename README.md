@@ -20,6 +20,10 @@ It plays `.iso`, `.cso`, `.chd` and `.pbp` files, and folders with an `EBOOT.PBP
 [Using it without Pogue](https://github.com/geoffwoollams/ppsspp-pogue/wiki/Using-it-without-Pogue), and all the settings in
 [Settings](https://github.com/geoffwoollams/ppsspp-pogue/wiki/Settings).
 
+Downloadable content and updates are used from where they are, and never changed: `.pkg` files, or folders as in the memory stick's
+`PSP/GAME`. Give each with `--content PATH` when a game is started, or a folder with several. `ppsspp-pogue content list PATH` says what
+is there, and with `--game GAME` whether it fits that game. In Pogue, drop them on the window.
+
 `ppsspp-pogue update` gets the newest release and puts it in place of this one; saves, states and settings stay. Pogue updates
 the copy it has by itself.
 

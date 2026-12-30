@@ -1,4 +1,5 @@
 #include "games.h"
+#include "content.h"
 #include "saves.h"
 
 #include "Core/ELF/PBPReader.h"
@@ -81,6 +82,7 @@ bool Describe(ParamSFOData& sfo, Game* game)
   if (!ValidId(game->id)) game->id = sfo.GenerateFakeID(Path(plain.string()));
   game->region = Region(game->id);
   game->version = OneLine(sfo.GetValueString("DISC_VERSION"));
+  game->app_version = sfo.GetValueString("APP_VER");
   return ValidId(game->id);
 }
 
@@ -165,6 +167,11 @@ bool Look(const fs::path& path, Game* game, Problem* problem)
   std::string error;
   std::unique_ptr<FileLoader> file(ConstructFileLoader(Path(path.string())));
   game->path = path;
+  if (IsContentProgram(path) || HasEnding(path, {".pkg", ".edat"}))
+  {
+    *problem = {"not-psp", "it belongs to a game, and is none itself: " + path.string()};
+    return false;
+  }
   const IdentifiedFileType type = Identify_File(file.get(), &error);
   bool good = false;
   switch (type)
@@ -211,7 +218,7 @@ bool Look(const fs::path& path, Game* game, Problem* problem)
 bool IsGameFolder(const fs::path& folder)
 {
   std::error_code error;
-  return fs::is_regular_file(folder / "EBOOT.PBP", error);
+  return fs::is_regular_file(folder / "EBOOT.PBP", error) && !IsContentProgram(folder / "EBOOT.PBP");
 }
 
 void Search(const fs::path& folder, int depth, std::vector<Game>* games, Problem* problem)
@@ -230,7 +237,7 @@ void Search(const fs::path& folder, int depth, std::vector<Game>* games, Problem
       if (depth < DEEPEST) Search(path, depth + 1, games, problem);
       continue;
     }
-    if (!is_folder && !(HasEnding(path, {".iso", ".cso", ".chd", ".pbp"}) && fs::is_regular_file(path, error))) continue;
+    if (!is_folder && (!HasEnding(path, {".iso", ".cso", ".chd", ".pbp"}) || !fs::is_regular_file(path, error) || IsContentProgram(path))) continue;
     Game game;
     Problem why;
     if (Look(path, &game, &why)) games->push_back(std::move(game));

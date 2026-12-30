@@ -400,7 +400,7 @@ index b8af4469c6..81534f7dc0 100644
 -	Resources.limits.generalConstantMatrixVectorIndexing = 1;
 -}
 diff --git a/Core/CMakeLists.txt b/Core/CMakeLists.txt
-index 55e2b70e5c..cb2952221e 100644
+index 55e2b70e5c..7b826a93e6 100644
 --- a/Core/CMakeLists.txt
 +++ b/Core/CMakeLists.txt
 @@ -118,8 +118,6 @@ endif()
@@ -502,7 +502,16 @@ index 55e2b70e5c..cb2952221e 100644
  	Debugger/Breakpoints.cpp
  	Debugger/Breakpoints.h
  	Debugger/DebugInterface.h
-@@ -699,8 +634,6 @@ add_library(Core STATIC
+@@ -367,6 +302,8 @@ add_library(Core STATIC
+ 	FileSystems/FileSystem.cpp
+ 	FileSystems/ISOFileSystem.cpp
+ 	FileSystems/ISOFileSystem.h
++	FileSystems/LooseContent.cpp
++	FileSystems/LooseContent.h
+ 	FileSystems/MetaFileSystem.cpp
+ 	FileSystems/MetaFileSystem.h
+ 	FileSystems/VirtualDiscFileSystem.cpp
+@@ -699,8 +636,6 @@ add_library(Core STATIC
  	Util/GameDB.h
  	Util/PathUtil.cpp
  	Util/PathUtil.h
@@ -511,7 +520,7 @@ index 55e2b70e5c..cb2952221e 100644
  	Util/BlockAllocator.cpp
  	Util/BlockAllocator.h
  	Util/PPGeDraw.cpp
-@@ -713,12 +646,6 @@ add_library(Core STATIC
+@@ -713,12 +648,6 @@ add_library(Core STATIC
  	Util/PkgUnpack.h
  	Util/RecentFiles.cpp
  	Util/RecentFiles.h
@@ -524,7 +533,7 @@ index 55e2b70e5c..cb2952221e 100644
  	${CMAKE_BINARY_DIR}/git-version.cpp
  )
  
-@@ -739,10 +666,11 @@ if(ANDROID)
+@@ -739,10 +668,11 @@ if(ANDROID)
  	endif()
  endif()
  
