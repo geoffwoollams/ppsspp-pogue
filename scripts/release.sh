@@ -6,6 +6,9 @@ cd "$(dirname "$0")/.."
 arm64=1; [ "${1:-}" != --no-arm64 ] || { arm64=; shift; }
 tag=$1 out=dist/$1
 [ "$(git describe --tags --always --dirty)" = "$tag" ] || { echo "not a clean checkout of $tag" >&2; exit 1; }
+for f in release_deltas.py make_delta.py apply_delta.c pogue_update.c pogue_update.h zstddeclib.c; do
+    [ -e upstream/pogue-overlay/update/$f ] || { echo "upstream/pogue-overlay is too old: it has no update/$f" >&2; exit 1; }
+done
 scripts/prepare.sh
 scripts/build.sh $([ -n "$arm64" ] || echo --x86_64)
 tests/run.sh
@@ -32,7 +35,7 @@ entry() { echo "$1 $tag $(sha256sum "$out/$2" | cut -d' ' -f1) 0 https://github.
     entry runtime ppsspp-pogue-x86_64.tar.xz
     [ -z "$arm64" ] || entry runtime/arm64 ppsspp-pogue-aarch64.tar.xz
 } > "$work/list"
-# the deltas from the release before, and SHA256SUMS
-upstream/pogue-overlay/update/release_deltas.py ppsspp-pogue "$tag" "$out" ppsspp-pogue-x86_64.tar.xz ${arm64:+ppsspp-pogue-aarch64.tar.xz}
+# the deltas from the release before, SHA256SUMS, and the list's lines about what is in each .xz
+upstream/pogue-overlay/update/release_deltas.py ppsspp-pogue "$tag" "$out" ppsspp-pogue-x86_64.tar.xz ${arm64:+ppsspp-pogue-aarch64.tar.xz} --list "$work/list"
 cp "$work/list" downloads_psp.txt
 ls -l "$out"
