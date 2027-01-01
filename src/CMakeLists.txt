@@ -40,7 +40,7 @@ file(COPY_FILE ${CMAKE_CURRENT_BINARY_DIR}/assets.S.new ${CMAKE_CURRENT_BINARY_D
 set_property(SOURCE ${CMAKE_CURRENT_BINARY_DIR}/assets.S PROPERTY OBJECT_DEPENDS "${files}")
 
 # ---- the program
-add_executable(ppsspp-pogue main.cpp assets.cpp audio.cpp content.cpp core.cpp game.cpp games.cpp graphics.cpp input.cpp mesh.cpp net.cpp peers.c saves.cpp
+add_executable(ppsspp-pogue main.cpp assets.cpp audio.cpp content.cpp core.cpp crash.cpp game.cpp games.cpp graphics.cpp input.cpp mesh.cpp net.cpp peers.c saves.cpp
   script.cpp settings.cpp states.cpp system.cpp text.cpp video.cpp watch.cpp names.c ${CMAKE_CURRENT_BINARY_DIR}/assets.S ${POGUE_OVERLAY}/examples/pogue_overlay_gl.c)
 set_property(SOURCE peers.c PROPERTY COMPILE_DEFINITIONS _GNU_SOURCE)
 set_source_files_properties(names.c PROPERTIES COMPILE_DEFINITIONS "NAMES_LIST=\"${CMAKE_CURRENT_SOURCE_DIR}/player_names.txt\""
