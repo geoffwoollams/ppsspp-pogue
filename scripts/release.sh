@@ -10,6 +10,9 @@ tag=$1 out=dist/$1
 upstream/pogue-overlay/update/release_deltas.py --check || exit 1
 scripts/prepare.sh
 scripts/build.sh $([ -n "$arm64" ] || echo --x86_64)
+# for resolving crash reports later
+scripts/keep-unstripped.sh "$tag" build/release/host/ppsspp-pogue=ppsspp-pogue=dist/ppsspp-pogue \
+    ${arm64:+build/release-aarch64/host/ppsspp-pogue=aarch64/ppsspp-pogue=dist/aarch64/ppsspp-pogue}
 tests/run.sh
 [ -z "$arm64" ] || tests/aarch64.sh
 work=$(mktemp -d)
