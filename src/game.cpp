@@ -22,9 +22,11 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <csignal>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <map>
 
@@ -495,6 +497,17 @@ void MakeOverlay(const Launch& launch)
   if (settings.icon) r.icon = settings.icon;
 }
 
+// What the desktop knows the window by: POGUE_OVERLAY_APP_ID, the name of the game's own desktop entry, else "pogue-game".
+// Not Pogue's own, as its entry's picture would then stand for every game
+const char* AppId()
+{
+  const char* given = std::getenv("POGUE_OVERLAY_APP_ID");
+  const size_t length = given ? std::strlen(given) : 0;
+  const auto fine = [](unsigned char c) { return std::isalnum(c) || c == '.' || c == '-' || c == '_'; };
+  const bool fits = length && length <= 200 && std::all_of(given, given + length, fine);
+  return fits ? given : "pogue-game";
+}
+
 void SetIcon()
 {
   if (SDL_Surface* icon = r.icon.empty() ? nullptr : SDL_LoadPNG(r.icon.c_str()))
@@ -563,7 +576,7 @@ int Play(const Launch& launch)
   core::Prepare(game.id);
   graphics::Choose();
   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
-  SDL_SetAppMetadata(r.name.c_str(), nullptr, "pogue");
+  SDL_SetAppMetadata(r.name.c_str(), nullptr, AppId());
   input::Prepare();
   if (!SDL_Init(SDL_INIT_VIDEO)) return Fail("no-window", std::string("no window can be shown: ") + SDL_GetError());
   MakeOverlay(launch);
