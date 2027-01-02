@@ -12,4 +12,5 @@
 #
 # ---- entries
 
-runtime ppsspp-pogue2 bbd585ced2721e1c3b2e42e2eeafdd4005c86c4a1c4c327704f88c5efed7e995 0 https://github.com/geoffwoollams/ppsspp-pogue/releases/download/ppsspp-pogue2/ppsspp-pogue-x86_64.tar.xz
+runtime ppsspp-pogue3 fe3242071b8747edce468d871ccad00ca7559776c34de8f3ee670f7ab9477172 0 https://github.com/geoffwoollams/ppsspp-pogue/releases/download/ppsspp-pogue3/ppsspp-pogue-x86_64.tar.xz
+#contents fe3242071b8747edce468d871ccad00ca7559776c34de8f3ee670f7ab9477172 eed42f34eaf7b8db5eef90ecb0dfcca513c7827e60a13fc79877df21f3633def
